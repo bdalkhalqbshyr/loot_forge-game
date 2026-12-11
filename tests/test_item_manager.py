@@ -1,7 +1,7 @@
 import pytest
 from core.items.item import Item
 from core.items.item_status import ItemStatus
-from business.item_service import ItemManager
+from systems.item_service import ItemManager
 
 
 def make_item(item_id, name, item_type, rarity, price=10):

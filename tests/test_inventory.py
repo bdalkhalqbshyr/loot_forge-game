@@ -1,6 +1,6 @@
 from core.items.item import Item
 from core.items.item_status import ItemStatus
-from system.inventory_system import InventorySystem
+from systems.inventory_system import InventorySystem
 
 
 def make_items():

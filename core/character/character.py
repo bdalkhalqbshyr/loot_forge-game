@@ -1,7 +1,4 @@
 from core.character.character_state import CharacterState
-from core.equipment.equipment import Equipment
-from core.inventory.inventory import Inventory
-from core.quests.character_quest import CharacterQuest
 
 
 class Character:
@@ -18,9 +15,6 @@ class Character:
         gold=0,
         inventory_capacity=20,
         state: CharacterState = None,
-        inventory: Inventory = None,
-        equipment: Equipment = None,
-        quests: list[CharacterQuest] = None,
     ):
         self.character_id = character_id
         self.name = name
@@ -41,10 +35,3 @@ class Character:
                 total_defense=base_defense,
             )
         )
-        self.inventory = (
-            inventory
-            if inventory is not None
-            else Inventory(capacity=inventory_capacity)
-        )
-        self.equipment = equipment if equipment is not None else Equipment()
-        self.quests = list(quests) if quests else []

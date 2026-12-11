@@ -1,4 +1,3 @@
-from core.inventory.inventory import Inventory
 from core.items.item import Item
 from core.recipes.recipe_material import RecipeMaterial
 

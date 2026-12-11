@@ -14,6 +14,8 @@ class Quest:
         reward_xp,
         reward_gold,
         rewards: list[QuestReward] = None,
+        prerequisites=(),
+        requirements=(),
     ):
         self._quest_id = quest_id
         self._name = name
@@ -24,6 +26,8 @@ class Quest:
         self._reward_xp = reward_xp
         self._reward_gold = reward_gold
         self._rewards = tuple(rewards) if rewards else ()
+        self.prerequisites = tuple(prerequisites)
+        self.requirements = tuple(requirements)
 
     @property
     def quest_id(self):

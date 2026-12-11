@@ -2,7 +2,7 @@ import random
 import time
 from core.items.item import Item
 from core.items.item_status import ItemStatus
-from business.item_service import ItemManager
+from systems.item_service import ItemManager
 
 N = 20_000
 LOOKUPS = 200
