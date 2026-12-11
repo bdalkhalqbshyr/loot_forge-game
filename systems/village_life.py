@@ -77,6 +77,11 @@ class VillageLife:
             )
         return self._sample
 
+    def map_positions(self, seconds):
+        """Return all residents at their current patrol positions."""
+        return {profile.key: view.pose for index, profile in enumerate(RESIDENTS)
+                if (view := self._pose(profile, seconds, index)) is not None}
+
     def contact(self, x, y, z, seconds, resident_key=None):
         """Find a resident in speaking range with a clear line of sight."""
         nearby = []

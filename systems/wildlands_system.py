@@ -173,21 +173,48 @@ class Wildlands:
         self.pitch = max(-1.28, min(1.28, self.pitch + pitch))
         self.update_aim()
 
-    def recall(self):
-        self.x, self.y, self.z = SPAWN
+    def _arrive(self, position):
+        self.x, self.y, self.z = position
         self.yaw, self.pitch, self.vy = 0, -.10, 0
         self.guard, self.grounded = False, True
         self.parry_window = self.dodge_time = self.dodge_cooldown = 0.
         self.dodge_origin = None
         self.evading = False
         self.combo = self.combo_time = 0
-        self.stamina = 100
         self.attack_delay = self.swing = 0
+        self.damage_flash = 0.
         for enemy in self.enemies.values():
             enemy.aggro = False
             enemy.windup = 0
+        self.active_region = None
         self.stream_creatures()
         self.update_aim()
+
+    def recall(self):
+        self._arrive(SPAWN)
+        self.stamina = 100
+
+    def travel_threatened(self):
+        if self.villagers.safe(self.x, self.z) or self.protected((floor(self.x), 4, floor(self.z))):
+            return False
+        return any(foe.hp > 0 and (foe.aggro or foe.windup > 0)
+                   and hypot(foe.x - self.x, foe.z - self.z) < 9
+                   and abs(foe.y - self.y) < 3 for foe in self.enemies.values())
+
+    def travel_to(self, village):
+        """Find a clear landing inside the village before moving the player."""
+        if self.travel_threatened():
+            raise GameError("Deal with nearby enemies before fast traveling.")
+        for dx, dz in ((0, 0), (0, 2), (0, 3), (2, 1), (-2, 1), (0, -2), (1, 0), (-1, 0)):
+            cx, cz = village.x + dx, village.z + dz
+            x, z = cx + .5, cz + .5
+            y = self.terrain.surface(cx, cz, 5)
+            if self.terrain.at(cx, y - 1, cz) not in PASSABLE and not self._blocked(x, y, z):
+                self._arrive((x, y, z))
+                self.arrival = village.key
+                self.note(f"Arrived in {village.name}. Press T near a resident to talk.")
+                return
+        raise GameError(f"The arrival point at {village.name} is obstructed.")
 
     def respawn_if_blocked(self):
         if self._blocked(self.x, self.y, self.z):

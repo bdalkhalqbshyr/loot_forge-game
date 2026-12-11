@@ -2,11 +2,12 @@
 
 import logging
 
-from PySide6.QtCore import QSize, QSettings, QThreadPool, QTimer, Slot
+from PySide6.QtCore import QSize, QSettings, QThreadPool, QTimer, Qt, Slot
 from PySide6.QtGui import QCloseEvent, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import QCheckBox, QFrame, QHBoxLayout, QMainWindow, QMessageBox, QStackedWidget, QVBoxLayout, QWidget
 
 from gui.art import ROOT
+from gui.atlas_page import AtlasPage
 from gui.components import Meter, button, label, progress
 from gui.guide_page import GuidePage
 from gui.jobs import Job
@@ -21,6 +22,7 @@ from gui.world_page import AshwildPage
 class MainWindow(QMainWindow):
     PAGES = (
         ("Dashboard", "◆", DashboardPage), ("Ashwild", "⌖", AshwildPage),
+        ("World map", "◇", AtlasPage),
         ("Inventory", "▦", InventoryPage),
         ("Equipment", "⚔", EquipmentPage), ("Market", "◈", MarketPage),
         ("Crafting", "✦", CraftingPage), ("Quests", "⚑", QuestsPage),
@@ -35,6 +37,7 @@ class MainWindow(QMainWindow):
         self.job = None
         self.busy = False
         self.close_after_save = False
+        self.inventory_return = None
         self.settings = preferences if preferences is not None else QSettings("LootForge", "LootForge")
         self.reduced_motion = self.settings.value("reduced_motion", False, type=bool)
         self.setWindowTitle("LootForge")
@@ -76,6 +79,15 @@ class MainWindow(QMainWindow):
             QShortcut(QKeySequence("Ctrl+Y"), self, activated=self.redo),
             QShortcut(QKeySequence("Ctrl+S"), self, activated=self.save),
         ]
+        atlas = self.pages["World map"]
+        inventory = self.pages["Inventory"]
+        self.shortcuts.extend(
+            QShortcut(QKeySequence(key), page, activated=action, context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            for key, page, action in (
+                ("M", atlas, self.toggle_map), ("Escape", atlas, self.toggle_map),
+                ("I", atlas, self.toggle_world_inventory), ("Escape", inventory, self.close_world_inventory),
+            )
+        )
         first_launch = not self.settings.value("guide/introduced", False, type=bool)
         self.navigate("Guild Guide" if first_launch else "Dashboard")
         if first_launch:
@@ -152,12 +164,31 @@ class MainWindow(QMainWindow):
         self.xp.setText(f"{value} / {self.game.character.xp_target} XP")
         self.xp_bar.setValue(value)
 
+    def toggle_map(self):
+        if self.current_page == "World map":
+            self.navigate("Ashwild")
+        else:
+            self.navigate("World map")
+
+    def toggle_world_inventory(self):
+        if self.current_page in ("World map", "Ashwild"):
+            self.inventory_return = self.current_page
+            self.navigate("Inventory")
+
+    def close_world_inventory(self):
+        if self.current_page == "Inventory" and self.inventory_return:
+            self.navigate(self.inventory_return)
+
     def navigate(self, name):
+        if name != "Inventory":
+            self.inventory_return = None
         self.current_page = name
         self.stage.setCurrentWidget(self.pages[name])
         for key, widget in self.nav.items():
             widget.setChecked(key == name)
         self.refresh()
+        if name == "World map":
+            self.pages[name].entries.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def refresh_header(self):
         hero = self.game.character

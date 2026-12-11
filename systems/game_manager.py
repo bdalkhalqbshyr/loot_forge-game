@@ -17,12 +17,13 @@ from data_structures.hash_table import HashTable
 from systems.crafting_system import CraftingSystem
 from systems.equipment_system import EquipmentSystem
 from systems.errors import GameError
+from systems.atlas import AtlasView, MapMarker, terrain_samples
 from systems.expedition import CreatureView, ExpeditionView, TrackedQuest
 from systems.inventory_system import InventorySystem
 from systems.item_service import ItemManager
 from systems.market_system import MarketSystem
 from systems.quest_system import QuestSystem
-from systems.settlement_catalog import BY_SITE, PEOPLE, VILLAGES
+from systems.settlement_catalog import BY_SITE, PEOPLE, VILLAGE_KEYS, VILLAGES, in_settlement
 from systems.shop_system import ShopSystem
 from systems.tavern_system import GoblinShift, MimicMatch
 from systems.undo_redo import Action, UndoRedoSystem
@@ -546,6 +547,81 @@ class GameManager:
             residents, villages, f"T · Talk to {contact.name}" if contact else "",
             .82 + .18 * cos(world.time * 2 * pi / 190), world.villagers.safe(world.x, world.z),
         )
+
+    def world_atlas(self):
+        """Sample all residents and current quest goals, including those outside render range."""
+        world = self._world
+        poses = world.villagers.map_positions(world.time)
+        markers = [MapMarker("camp", "Ember Camp", "landmark", (SPAWN[0], SPAWN[2]),
+                             "Guild camp and recall point.", "Camp")]
+        for key, name, x, z in LANDMARKS:
+            visited = "site:" + key in world.ledger
+            is_village = key in VILLAGE_KEYS
+            status = "Travel unlocked" if is_village and visited else "Discovered" if visited else "Undiscovered"
+            detail = ("Select Fast travel to arrive at the village square." if visited else
+                      "Discover this village on foot to unlock fast travel.") if is_village else "Ashwild landmark."
+            markers.append(MapMarker(key, name, "village" if is_village else "landmark",
+                                     (x + .5, z + .5), detail, status, visited))
+        for person in PEOPLE.values():
+            pose = poses.get(person.key)
+            if pose:
+                x, _, z, _ = pose
+            else:
+                _, x, z = BY_SITE[person.home]
+            name = BY_SITE[person.home][0]
+            role = person.role + (" · Trader" if self.resident_offers(person.key) else "")
+            markers.append(MapMarker("npc:" + person.key, person.name, "resident", (x, z), role, name))
+        for quest in self._quest_order:
+            state = self.quests.status(quest.quest_id)
+            if state == "InProgress" or (state == "Available" and self.quest_pinned(quest.quest_id)
+                                         and not self.quests.blockers(quest, self.character)):
+                markers.append(self._atlas_quest(quest, poses))
+        village = in_settlement(world.x, world.z)
+        return AtlasView(world.checkpoint(), world.zone, tuple(markers), village.key if village else None,
+                         world.travel_threatened())
+
+    def _atlas_quest(self, quest, poses):
+        """Use the first incomplete objective, or the quest giver for turn-in."""
+        goals = self.quest_objectives(quest)
+        pending = next(((index, goal) for index, goal in enumerate(goals) if not goal.complete), None)
+        available = self.quests.status(quest.quest_id) == "Available"
+        resident, site, position = None, None, None
+        if quest.giver and (available or pending is None):
+            resident = PEOPLE[quest.giver]
+            site = resident.home
+            detail = f"{'Talk to' if available else 'Return to'} {resident.name}"
+        elif pending is None:
+            detail = "Ready to claim in the quest journal."
+        else:
+            index, goal = pending
+            site = goal.landmark
+            if index < len(quest.objectives) and quest.objectives[index].kind == "talk":
+                resident = PEOPLE.get(quest.objectives[index].target)
+            detail = f"{goal.label} · {goal.count}/{goal.amount}"
+        if resident and (pose := poses.get(resident.key)):
+            position = (pose[0], pose[2])
+        elif site:
+            position = next(((x + .5, z + .5) for key, _, x, z in LANDMARKS if key == site), None)
+        if position is None and pending is not None:
+            detail += " · No fixed location"
+        status = "Tracked" if self.quest_pinned(quest.quest_id) else "Ready to claim" if pending is None else "Active"
+        return MapMarker(f"quest:{quest.quest_id}", quest.name, "quest", position, detail, status)
+
+    @staticmethod
+    def atlas_terrain(x, z, count, step):
+        return terrain_samples(x, z, count, step)
+
+    def world_fast_travel(self, village_key):
+        village = VILLAGE_KEYS.get(village_key)
+        if village is None:
+            raise GameError("Choose a village to fast travel.")
+        if "site:" + village.key not in self._world.ledger:
+            raise GameError(f"Discover {village.name} on foot first.")
+        current = in_settlement(self._world.x, self._world.z)
+        if current and current.key == village_key:
+            raise GameError(f"You are already in {village.name}.")
+        self._world.travel_to(village)
+        return village.name
 
     def world_materials(self):
         return tuple((self.item(DROPS[block]), self.inventory.get_item_quantity(DROPS[block]))

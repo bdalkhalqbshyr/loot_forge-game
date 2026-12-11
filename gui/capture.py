@@ -12,10 +12,10 @@ from gui.window import MainWindow
 def capture_pages(window, directory, app):
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    pages = [(name, name.lower().replace(" ", "-")) for name, _, _ in MainWindow.PAGES if name not in ("Tavern", "Ashwild")]
+    pages = [(name, name.lower().replace(" ", "-")) for name, _, _ in MainWindow.PAGES if name not in ("Tavern", "Ashwild", "World map")]
     pages[-1:-1] = (("Tavern", "tavern-mimic"), ("Tavern", "tavern-goblin"))
 
-    pages.append(("Ashwild", "ashwild"))
+    pages.extend((("Ashwild", "ashwild"), ("World map", "world-map")))
 
     def visit(index):
         if index == len(pages):

@@ -276,3 +276,29 @@ def test_village_dialogue_has_topics_trade_and_quest_actions(window, app):
     dialog.accept()
     app.processEvents()
     assert page.conversation is None and page.viewport.hud.frame.quest.title == "The Letter at Moonwater"
+
+
+def test_atlas_keyboard_inventory_markers_and_travel(window, app):
+    window.navigate("Ashwild")
+    page = window.pages["Ashwild"]
+    QTest.keyClick(page.viewport.fallback, Qt.Key.Key_M)
+    assert window.current_page == "World map"
+    atlas = window.pages["World map"]
+    assert not atlas.action.isEnabled()
+    QTest.keyClick(atlas.entries, Qt.Key.Key_I)
+    assert window.current_page == "Inventory"
+    pack = window.pages["Inventory"]
+    assert pack.world_back.isVisible()
+    QTest.keyClick(pack.search, Qt.Key.Key_Escape)
+    assert window.current_page == "World map"
+
+    window.game._world.remember("site:copperwick")
+    atlas.refresh()
+    app.processEvents()
+    point, marker = atlas.canvas.hits["copperwick"]
+    assert marker.discovered
+    QTest.mouseClick(atlas.canvas, Qt.MouseButton.LeftButton, pos=point.toPoint())
+    assert atlas.entries.key == "copperwick" and atlas.action.isEnabled()
+    QTest.mouseClick(atlas.action, Qt.MouseButton.LeftButton)
+    assert window.current_page == "Ashwild"
+    assert window.game.world_view().zone == "Copperwick"

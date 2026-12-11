@@ -51,7 +51,14 @@ class InventoryPage(Page):
         self.rarity.currentIndexChanged.connect(self.refresh)
         self.category.currentIndexChanged.connect(self.refresh)
 
+        self.world_back = button("Back to map  ·  Esc", self.window.close_world_inventory)
+        self.layout.addLayout(row(None, self.world_back))
+        self.world_back.hide()
+
     def refresh(self):
+        origin = self.window.inventory_return
+        self.world_back.setVisible(origin is not None)
+        self.world_back.setText(f"Back to {'map' if origin == 'World map' else 'Ashwild'}  ·  Esc")
         replace_combo(self.category, [("All types", None), *((kind, kind) for kind in self.game.item_types())])
         entries = self.game.pack_slots()
         filtered = self.game.pack(self.search.text(), self.category.currentData(), self.rarity.currentData())

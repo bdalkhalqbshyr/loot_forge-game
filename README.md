@@ -57,6 +57,16 @@ The creatures signal before they attack. Time Q around the **Parry now** prompt 
 
 [Ashwild screenshot](screenshots/12-ashwild.png) · [Combat screenshot](screenshots/ashwild-combat.png)
 
+## World map and fast travel
+
+Press **M** in the Ashwild to open the world map. Drag to pan and scroll to zoom. The directory lists residents and all active quests. Quest pins show the next objective with a fixed location or the resident who takes the turn-in. Objectives that can be done anywhere appear in the directory without a pin.
+
+Visit each village on foot to unlock its fast travel destination. Select an unlocked village and choose **Fast travel**. Travel is available outside combat, and your arrival position is written with your next save.
+
+Press **I** from the Ashwild or the map to open the inventory. **Esc** returns to the view you were using.
+
+[Ashwild world map](screenshots/world-map.png)
+
 ## Villages and trade
 
 Follow the west road from Ember Camp to **Willowcross**, then take the east road to **Copperwick** and follow the ridge north to **Lanternrest**. Residents walk between their posts as daylight changes. You can rest in any village.

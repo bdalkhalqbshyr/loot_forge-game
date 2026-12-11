@@ -46,7 +46,7 @@ LESSONS = (
     Lesson("Explore the Ashwild", "Learn to build and defend yourself beyond the guild’s ember gate.", (
         "Use WASD to move, Space to jump, and Shift to sprint. Click to look with the mouse or aim with the arrow keys.",
         "Aim at blocks to mine or build. Time Q to parry a strike, press V to dodge, and chain three hits for a finisher.",
-        "Press T to talk to a villager and see trade or commissions. J opens the journal. G lights a nearby beacon.",
+        "Press T to talk to a villager. M opens the world map, with fast travel to discovered villages. I opens your inventory.",
     ), "sword", "Ashwild", "Enter the Ashwild"),
     Lesson("Rest, play, and save", "Take a seat at The Soot & Spoon. The mimic and the goblins are waiting.", (
         "Play Mimic Match for pairs or Goblin Shift for a quick reflex challenge. Your personal bests are saved locally.",

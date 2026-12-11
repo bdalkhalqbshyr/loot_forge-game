@@ -145,6 +145,12 @@ class WorldViewport(QWidget):
                 self.game.world_select(key - KEY.Key_1)
                 self.page.render()
                 return True
+            if key == KEY.Key_M:
+                self.page.window.toggle_map()
+                return True
+            if key == KEY.Key_I:
+                self.page.window.toggle_world_inventory()
+                return True
             if key == KEY.Key_T:
                 self.page.talk()
                 return True
@@ -539,6 +545,7 @@ class AshwildPage(Page):
         self.layout.addLayout(row(
             self.talk_button,
             button("Controls", self.help, tip="Read movement, building, and combat controls."),
+            button("Map  ·  M", window.toggle_map, tip="Open the Ashwild world map."),
             button("Journal", lambda: window.navigate("Quests"), tip="Open the quest journal (J)."),
             button("Rest", lambda: self.command(self.game.world_rest), tip="Recover health at camp or in a village."),
             None,
@@ -623,6 +630,7 @@ class AshwildPage(Page):
                                 "Right click or B · Build   1–3 or mouse wheel · Select block\n"
                                 "Hold Q to guard. Tap Q just before a hit to parry. V dodges. R drinks a potion.\n"
                                 "T talks to a nearby resident and opens their shop or commissions.\n"
+                                "M opens the world map. I opens the inventory. Esc returns.\n"
                                 "Chain three hits for a finisher. G lights nearby beacons. J opens quests.\n\n"
                                 "Equip a weapon and shield before leaving camp. Gold and XP come from discoveries "
                                 "and defeated creatures. Ctrl+S saves your position and builds.")
