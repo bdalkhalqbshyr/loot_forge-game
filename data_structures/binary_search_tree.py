@@ -1,3 +1,8 @@
+"""Unbalanced binary search tree with buckets for duplicate keys."""
+
+from data_structures.stack import Stack
+
+
 class BSTNode:
     def __init__(self, key, value):
         self.key = key
@@ -7,7 +12,7 @@ class BSTNode:
 
 
 class BinarySearchTree:
-    """Unbalanced multimap. Search/insert take O(h), where h is tree height."""
+    """An ordered multimap. A key lookup uses O(h) time for tree height h."""
 
     def __init__(self):
         self.root = None
@@ -19,130 +24,94 @@ class BinarySearchTree:
     def is_empty(self):
         return self.root is None
 
-    def insert(self, key, value):
-        if self.root is None:
-            self.root = BSTNode(key, value)
+    def _locate(self, key):
+        parent, node = None, self.root
+        while node is not None and key != node.key:
+            parent = node
+            node = node.left if key < node.key else node.right
+        return parent, node
+
+    def _attach(self, parent, key, node):
+        if parent is None:
+            self.root = node
+        elif key < parent.key:
+            parent.left = node
         else:
-            node = self.root
-            while True:
-                if key == node.key:
-                    node.values.append(value)
-                    break
-                elif key < node.key:
-                    if node.left is None:
-                        node.left = BSTNode(key, value)
-                        break
-                    node = node.left
-                else:
-                    if node.right is None:
-                        node.right = BSTNode(key, value)
-                        break
-                    node = node.right
+            parent.right = node
+
+    def insert(self, key, value):
+        parent, node = self._locate(key)
+        if node is None:
+            self._attach(parent, key, BSTNode(key, value))
+        else:
+            node.values.append(value)
         self._size += 1
 
     def search(self, key):
-        node = self.root
-        while node:
-            if key == node.key:
-                return list(node.values)
-            node = node.left if key < node.key else node.right
-        return []
+        _, node = self._locate(key)
+        return list(node.values) if node is not None else []
 
     def find_min(self):
-        if not self.root:
-            return None
         node = self.root
-        while node.left:
+        if node is None:
+            return None
+        while node.left is not None:
             node = node.left
         return node.key, list(node.values)
 
     def find_max(self):
-        if not self.root:
-            return None
         node = self.root
-        while node.right:
+        if node is None:
+            return None
+        while node.right is not None:
             node = node.right
         return node.key, list(node.values)
 
+    def _ascending(self, low=None, high=None):
+        pending = Stack()
+        node = self.root
+        while node is not None or pending:
+            while node is not None:
+                if low is not None and node.key < low:
+                    node = node.right
+                else:
+                    pending.push(node)
+                    node = node.left
+            if not pending:
+                break
+            node = pending.pop()
+            if high is not None and node.key > high:
+                break
+            for value in node.values:
+                yield node.key, value
+            node = node.right
+
     def range_search(self, low, high):
-        result = []
-
-        def walk(node):
-            if not node:
-                return
-            if low < node.key:
-                walk(node.left)
-            if low <= node.key <= high:
-                result.extend((node.key, v) for v in node.values)
-            if node.key < high:
-                walk(node.right)
-
-        walk(self.root)
-        return result
+        """Return the matching entries in O(h + k) time for k results."""
+        return list(self._ascending(low, high))
 
     def inorder(self):
-        result = []
-
-        def walk(node):
-            if node:
-                walk(node.left)
-                result.extend((node.key, v) for v in node.values)
-                walk(node.right)
-
-        walk(self.root)
-        return result
+        """Return all entries in ascending order in O(n) time."""
+        return list(self._ascending())
 
     def inorder_desc(self):
         return list(reversed(self.inorder()))
 
     def remove(self, key, value):
-        removed = [False]
-
-        def _remove(node, key):
-            if node is None:
-                return None
-            if key < node.key:
-                node.left = _remove(node.left, key)
-            elif key > node.key:
-                node.right = _remove(node.right, key)
-            else:
-                if value not in node.values:
-                    return node
-                node.values.remove(value)
-                removed[0] = True
-                if node.values:
-                    return node
-                if node.left is None:
-                    return node.right
-                if node.right is None:
-                    return node.left
-                successor = node.right
-                while successor.left:
-                    successor = successor.left
-                node.key, node.values = successor.key, successor.values
-                node.right = self._delete_node(node.right, successor.key)
-            return node
-
-        self.root = _remove(self.root, key)
-        if removed[0]:
-            self._size -= 1
-        return removed[0]
-
-    def _delete_node(self, node, key):
-        if node is None:
-            return None
-        if key < node.key:
-            node.left = self._delete_node(node.left, key)
-        elif key > node.key:
-            node.right = self._delete_node(node.right, key)
-        else:
-            if node.left is None:
-                return node.right
-            if node.right is None:
-                return node.left
-            s = node.right
-            while s.left:
-                s = s.left
-            node.key, node.values = s.key, s.values
-            node.right = self._delete_node(node.right, s.key)
-        return node
+        """Remove one entry in O(h + b) time for bucket size b."""
+        parent, node = self._locate(key)
+        if node is None or value not in node.values:
+            return False
+        node.values.remove(value)
+        self._size -= 1
+        if node.values:
+            return True
+        if node.left is None or node.right is None:
+            self._attach(parent, key, node.left if node.left is not None else node.right)
+            return True
+        successor_parent, successor = node, node.right
+        while successor.left is not None:
+            successor_parent, successor = successor, successor.left
+        self._attach(successor_parent, successor.key, successor.right)
+        node.key, node.values = successor.key, successor.values
+        return True

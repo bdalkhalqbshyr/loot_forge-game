@@ -4,22 +4,27 @@ import argparse
 
 
 def integration_smoke():
-    """Exercise the integrated equipment catalog, inventory and crafting path."""
-    from core.items.item import Item
-    from core.recipes.recipe import Recipe
-    from core.recipes.recipe_material import RecipeMaterial
-    from systems.crafting_system import CraftingSystem
-    from systems.inventory_system import InventorySystem
-    from systems.item_service import ItemManager
+    """Exercise purchase, equipment, save, and reload in a temporary database."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
 
-    ore = Item(1, "Ore", 10, 2, True, 20, "Material", "Common", None)
-    ingot = Item(2, "Ingot", 30, 2, True, 20, "Material", "Uncommon", None)
-    catalog = ItemManager((ore, ingot))
-    pack = InventorySystem(1)
-    pack.add_item(catalog.search_by_id(1), 2)
-    smithy = CraftingSystem((Recipe(1, ingot, 1, 0, [RecipeMaterial(1, ore, 2)]),))
-    assert smithy.craft(2, pack) == 1 and pack.get_item_quantity(2) == 1
-    print("LootForge integration smoke passed.")
+    from systems.game_manager import GameManager
+
+    with TemporaryDirectory() as directory:
+        path = Path(directory) / "smoke.db"
+        game = GameManager(path)
+        gold = game.character.gold
+        count = game.inventory.get_item_quantity(103)
+        cost = game.buy_shop(103)
+        game.add(101)
+        sword = game.inventory.search_by_id(101)[0]
+        game.equip(sword.slot_index, "Weapon")
+        game.save()
+        loaded = GameManager(path)
+        assert loaded.character.gold == gold - cost
+        assert loaded.inventory.get_item_quantity(103) == count + 1
+        assert loaded.equipment.get("Weapon").item_id == 101
+    print("LootForge buy, equip, save, and reload smoke passed.")
 
 
 def main():

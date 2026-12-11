@@ -13,7 +13,10 @@ class Item:
         max_stack,
         item_type,
         rarity,
-        status
+        status,
+        equipment_slot=None,
+        description="",
+        image_path="",
     ):
         self.item_id = item_id
         self.name = name
@@ -24,3 +27,6 @@ class Item:
         self.item_type = item_type
         self.rarity = rarity
         self.status = status
+        self.equipment_slot = equipment_slot
+        self.description = description
+        self.image_path = image_path

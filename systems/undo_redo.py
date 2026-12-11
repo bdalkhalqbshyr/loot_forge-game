@@ -1,25 +1,15 @@
-from enum import Enum
+"""Restore the full before/after state using two custom stacks."""
+
+from dataclasses import dataclass
+
 from data_structures.stack import Stack
 
 
-class ActionType(Enum):
-    ADD = "Add"
-    REMOVE = "Remove"
-    MOVE = "Move"
-    BUY = "Buy"
-    SELL = "Sell"
-
-
+@dataclass(frozen=True)
 class Action:
-    def __init__(self, action_type: ActionType, item, source=None, destination=None, price=0):
-        self.action_type = action_type
-        self.item = item
-        self.source = source
-        self.destination = destination
-        self.price = price
-
-    def __repr__(self):
-        return f"[{self.action_type.value}] Item: {self.item}"
+    label: str
+    before: object
+    after: object
 
 
 class UndoRedoSystem:
@@ -27,29 +17,30 @@ class UndoRedoSystem:
         self._undo_stack = Stack()
         self._redo_stack = Stack()
 
-    def can_undo(self) -> bool:
-        return not self._undo_stack.is_empty()
+    def can_undo(self):
+        return bool(self._undo_stack)
 
-    def can_redo(self) -> bool:
-        return not self._redo_stack.is_empty()
+    def can_redo(self):
+        return bool(self._redo_stack)
 
-    def record_action(self, action: Action):
+    def record_action(self, action):
         self._undo_stack.push(action)
         self._redo_stack.clear()
 
-    def undo(self):
-        if not self.can_undo():
-            return None
-        action = self._undo_stack.pop()
-        self._redo_stack.push(action)
-        return action
+    def undo(self, restore):
+        return self._apply(self._undo_stack, self._redo_stack, restore, "before")
 
-    def redo(self):
-        if not self.can_redo():
+    def redo(self, restore):
+        return self._apply(self._redo_stack, self._undo_stack, restore, "after")
+
+    @staticmethod
+    def _apply(source, target, restore, state):
+        if not source:
             return None
-        action = self._redo_stack.pop()
-        self._undo_stack.push(action)
-        return action
+        action = source.peek()
+        restore(getattr(action, state))
+        target.push(source.pop())
+        return action.label
 
     def get_history(self):
         return self._undo_stack.to_list()

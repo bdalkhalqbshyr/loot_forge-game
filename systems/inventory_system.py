@@ -1,3 +1,4 @@
+from algorithms.search_sort import selection_sort
 from core.inventory.inventory_item import InventoryItem
 from data_structures.custom_array import CustomArray
 
@@ -301,14 +302,7 @@ class InventorySystem:
             value = getattr(inv_item.item, by, 0)
             return value.lower() if isinstance(value, str) else value
 
-        for i in range(n):
-            target_idx = i
-            for j in range(i + 1, n):
-                val_j = get_sort_value(occupied[j])
-                val_target = get_sort_value(occupied[target_idx])
-                if (val_j > val_target) if reverse else (val_j < val_target):
-                    target_idx = j
-            occupied[i], occupied[target_idx] = occupied[target_idx], occupied[i]
+        occupied = selection_sort(occupied, key=get_sort_value, reverse=reverse)
 
         for i in range(self.capacity):
             if i < n:
