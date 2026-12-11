@@ -25,7 +25,7 @@ The seed command creates a database from `data_access/schema.sql` and `data_acce
 
 ## Play
 
-The **Guild Guide** opens on first launch. Reopen it from the sidebar to revisit any of the six lessons.
+The **Guild Guide** opens on first launch. Reopen it from the sidebar to revisit any of its lessons.
 
 At the **Tavern**, play **Mimic Match** to find six pairs in as few turns as possible. In **Goblin Shift**, click the goblin or press the matching key from 1 to 9. The bearded foreman costs two points. Untimed practice lets you advance each wave by hand, with a separate personal best. Records are kept locally.
 
@@ -37,6 +37,24 @@ At the **Tavern**, play **Mimic Match** to find six pairs in as few turns as pos
 - **Statistics** charts character totals and pack rarity. **DSA Performance** measures searches and sorts in a worker and runs the 0/1 optimizer. The built-in example reaches value **260** at capacity **20** by taking the sword, shield, and cuirass. The inventory optimizer treats each stack as one candidate.
 
 **Ctrl+S** saves, **Ctrl+Z** undoes, and **Ctrl+Y** redoes. History applies to the running session. Undo restores the inventory, gear, gold, stock, market demand, receipts, and quest progress together. Reduce motion skips counter transitions and traversal animation. Crafting then shows a short still spark effect.
+
+## The Ashwild
+
+Open **Ashwild** from the sidebar or Dashboard to enter the single-player voxel world. Terrain generates in chunks as you travel. Follow the emberstones to Cinderwatch Ruin or use the north map to find Glassroot Grove and the Broken Gate. Trees, exposed rock and underground veins provide materials for building, trade, and forge recipes.
+
+| Control | Action |
+| --- | --- |
+| WASD, Space, Shift | Move, jump, and sprint |
+| Mouse after clicking the view, or arrow keys | Look around |
+| Left click, F, E | Strike or mine, strike only, mine only |
+| Right click or B | Place the selected block |
+| Keys 1–3 or mouse wheel | Select wood, fieldstone, or packed earth |
+| Q, R | Hold to guard, drink a health potion |
+| Esc, Ctrl+S | Release the mouse, save your expedition |
+
+The creatures signal before they attack. Fight with your equipped weapon and time your guard. Equipment stats affect both attack and defense. Discoveries and defeated creatures award XP and gold once. Recall to Ember Camp to rest. A defeat returns you to the camp with full health for up to 20 gold. Mining and building use the same pack as the forge. You can undo those edits until a fight or discovery changes your progress. The saved game includes your location, block edits, and one-time rewards. With `--2d`, the same expedition uses an overhead view and keyboard aiming.
+
+[Ashwild screenshot](screenshots/12-ashwild.png) · [Combat screenshot](screenshots/ashwild-combat.png)
 
 ## Design and complexity
 

@@ -148,7 +148,7 @@ def test_first_launch_guide_navigation_and_return(window, tmp_path, app):
     assert window.current_page == "Guild Guide"
     guide = window.pages["Guild Guide"]
     QTest.mouseClick(guide.next, Qt.MouseButton.LeftButton)
-    assert guide.index == 1 and guide.counter.text() == "Lesson 2 of 6"
+    assert guide.index == 1 and guide.counter.text() == "Lesson 2 of 7"
     QTest.mouseClick(guide.topics[-1], Qt.MouseButton.LeftButton)
     QTest.mouseClick(guide.next, Qt.MouseButton.LeftButton)
     assert window.current_page == "Dashboard"
@@ -217,3 +217,19 @@ def test_goblin_timed_round_advances_and_pauses_off_page(window, app):
     QTest.mouseClick(shift.stop_button, Qt.MouseButton.LeftButton)
     assert window.game.shift_view().state == "ready"
     assert shift.practice.isEnabled() and not shift.wave_timer.isActive()
+
+
+def test_ashwild_controls_work_on_the_2d_view(window, app):
+    window.navigate("Ashwild")
+    page = window.pages["Ashwild"]
+    view = page.viewport
+    assert not view.active_3d
+    app.processEvents()
+    before = window.game.world_view().pose
+    QTest.keyPress(view.fallback, Qt.Key.Key_W)
+    settle(lambda: window.game.world_view().pose[2] < before[2] - .5)
+    QTest.keyRelease(view.fallback, Qt.Key.Key_W)
+    QTest.keyClick(view.fallback, Qt.Key.Key_2)
+    assert window.game.world_view().selected == 1
+    window.navigate("Inventory")
+    assert not page.timer.isActive()

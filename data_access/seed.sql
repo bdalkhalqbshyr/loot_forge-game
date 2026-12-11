@@ -216,3 +216,8 @@ INSERT INTO "RecipesMaterials" VALUES(33,3,18,1012);
 INSERT INTO "RecipesMaterials" VALUES(34,1,18,1004);
 
 INSERT INTO "WorldRevision" VALUES(1,0);
+
+INSERT INTO Item
+    (ItemID, Name, Price, Weight, IsStackable, MaxStack, TypeID, RarityID, Description, ImagePath)
+VALUES (1036, 'Fieldstone', 3, 1, 1, 50, 4, 1, 'Stone from the Ashwild. Build walls and bridges with it.', 'gui/assets/items/ore.png'),
+       (1037, 'Packed Earth', 1, 1, 1, 50, 4, 1, 'A block of earth for shaping the ground and making trails.', 'gui/assets/items/ore.png');

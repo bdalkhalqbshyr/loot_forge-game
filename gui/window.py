@@ -15,11 +15,13 @@ from gui.pack_pages import EquipmentPage, InventoryPage
 from gui.theme import STYLES
 from gui.trade_pages import CraftingPage, MarketPage
 from gui.tavern_page import TavernPage
+from gui.world_page import AshwildPage
 
 
 class MainWindow(QMainWindow):
     PAGES = (
-        ("Dashboard", "◆", DashboardPage), ("Inventory", "▦", InventoryPage),
+        ("Dashboard", "◆", DashboardPage), ("Ashwild", "⌖", AshwildPage),
+        ("Inventory", "▦", InventoryPage),
         ("Equipment", "⚔", EquipmentPage), ("Market", "◈", MarketPage),
         ("Crafting", "✦", CraftingPage), ("Quests", "⚑", QuestsPage),
         ("Statistics", "▥", StatisticsPage), ("DSA Performance", "⌁", PerformancePage),
@@ -157,7 +159,7 @@ class MainWindow(QMainWindow):
             widget.setChecked(key == name)
         self.refresh()
 
-    def refresh(self):
+    def refresh_header(self):
         hero = self.game.character
         self.hero_name.setText(hero.name)
         self.level.setText(f"Level {hero.level}")
@@ -167,6 +169,9 @@ class MainWindow(QMainWindow):
         self.undo_button.setEnabled(self.game.can_undo)
         self.redo_button.setEnabled(self.game.can_redo)
         self.save_button.setText("Save changes  •" if self.game.dirty else "Save progress")
+
+    def refresh(self):
+        self.refresh_header()
         self.pages[self.current_page].refresh()
 
     def feedback(self, text, error=False, permanent=False):

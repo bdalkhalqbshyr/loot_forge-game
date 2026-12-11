@@ -12,12 +12,14 @@ from gui.window import MainWindow
 def capture_pages(window, directory, app):
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    pages = [(name, name.lower().replace(" ", "-")) for name, _, _ in MainWindow.PAGES if name != "Tavern"]
+    pages = [(name, name.lower().replace(" ", "-")) for name, _, _ in MainWindow.PAGES if name not in ("Tavern", "Ashwild")]
     pages[-1:-1] = (("Tavern", "tavern-mimic"), ("Tavern", "tavern-goblin"))
+
+    pages.append(("Ashwild", "ashwild"))
 
     def visit(index):
         if index == len(pages):
-            for name, attribute in (("Equipment", "scene"), ("Crafting", "forge")):
+            for name, attribute in (("Equipment", "scene"), ("Crafting", "forge"), ("Ashwild", "viewport")):
                 scene = getattr(window.pages[name], attribute)
                 print(f"{name} scene: {'3D' if scene.active_3d else '2D'}")
                 for message in scene.messages:
@@ -43,7 +45,7 @@ def capture_pages(window, directory, app):
             page.select(1)
             page.shift.practice.setChecked(True)
             page.shift.start()
-        QTimer.singleShot(730, lambda: save(index, name, slug))
+        QTimer.singleShot(1450 if name == "Ashwild" else 730, lambda: save(index, name, slug))
 
     def save(index, name, slug):
         path = directory / f"{index + 1:02}-{slug}.png"

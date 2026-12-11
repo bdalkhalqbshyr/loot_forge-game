@@ -43,6 +43,11 @@ LESSONS = (
         "Accept First Hunt and bring two iron ore to the guild. Open Quests to claim the reward.",
         "Locked quests show their required level and prerequisite quests.",
     ), "potion", "Quests", "Open quests"),
+    Lesson("Explore the Ashwild", "Learn to build and defend yourself beyond the guild’s ember gate.", (
+        "Use WASD to move, Space to jump, and Shift to sprint. Click to look with the mouse or aim with the arrow keys.",
+        "Aim at blocks to mine or build. Aim at creatures to strike, and hold Q to guard when a creature winds up.",
+        "Follow the compass and map to discover ruins. If you need a break, recall to Ember Camp and rest.",
+    ), "sword", "Ashwild", "Enter the Ashwild"),
     Lesson("Rest, play, and save", "Take a seat at The Soot & Spoon. The mimic and the goblins are waiting.", (
         "Play Mimic Match for pairs or Goblin Shift for a quick reflex challenge. Your personal bests are saved locally.",
         "Ctrl+S saves. Ctrl+Z undoes and Ctrl+Y redoes. Open Guild Guide in the sidebar whenever you need these lessons.",

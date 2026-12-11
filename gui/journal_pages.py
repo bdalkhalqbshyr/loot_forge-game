@@ -30,7 +30,10 @@ class DashboardPage(Page):
         focus.addWidget(self.quest_description)
         focus.addStretch()
         focus.addWidget(self.reward)
-        focus.addWidget(button("Open quest journal", lambda: self.window.navigate("Quests"), primary=True))
+        focus.addLayout(row(
+            button("Explore Ashwild", lambda: self.window.navigate("Ashwild"), primary=True),
+            button("Quest journal", lambda: self.window.navigate("Quests")),
+        ))
         top.addWidget(quest, 4)
         self.layout.addLayout(top, 6)
         lower = QHBoxLayout()

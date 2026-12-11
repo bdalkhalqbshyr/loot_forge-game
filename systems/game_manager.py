@@ -3,6 +3,7 @@
 import os
 import shutil
 from dataclasses import dataclass
+from math import floor, hypot
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -15,6 +16,7 @@ from data_structures.hash_table import HashTable
 from systems.crafting_system import CraftingSystem
 from systems.equipment_system import EquipmentSystem
 from systems.errors import GameError
+from systems.expedition import CreatureView, ExpeditionView
 from systems.inventory_system import InventorySystem
 from systems.item_service import ItemManager
 from systems.market_system import MarketSystem
@@ -22,6 +24,8 @@ from systems.quest_system import QuestSystem
 from systems.shop_system import ShopSystem
 from systems.tavern_system import GoblinShift, MimicMatch
 from systems.undo_redo import Action, UndoRedoSystem
+from systems.wildlands_system import Wildlands, WorldChanges
+from systems.world_terrain import BUILD_BLOCKS, DROPS, LANDMARKS, SPAWN, Block, biome
 
 DEFAULT_SAVE = DATABASE_PATH.parent.parent / "lootforge-save.db"
 
@@ -35,6 +39,7 @@ class GameState:
     market: tuple
     journal: tuple
     credits: tuple
+    world: WorldChanges
 
 
 class GameManager:
@@ -80,17 +85,20 @@ class GameManager:
         quests = QuestSystem(data["quests"], data["journal"])
         shop = ShopSystem(*data["shop"])
         market = MarketSystem(*data["market"])
+        position, edits, ledger = data["world"]
+        world = Wildlands(WorldChanges(edits, ledger), position)
         credits = HashTable()
         for identity, gold in data["credits"]:
             credits.insert(identity, gold)
         self.character, self.catalog = character, catalog
         self.inventory, self.equipment = inventory, equipment
         self.crafting, self.quests = crafting, quests
-        self.shop, self.market = shop, market
+        self.shop, self.market, self._world = shop, market, world
         self._credits, self._revision = credits, data["revision"]
         self.history = UndoRedoSystem()
         self._sync_stats()
         self._saved_state = self.snapshot()
+        self._saved_position = self._world.checkpoint()
 
     @property
     def stats(self):
@@ -98,7 +106,7 @@ class GameManager:
 
     @property
     def dirty(self):
-        return self.snapshot() != self._saved_state
+        return self._world.checkpoint() != self._saved_position or self.snapshot() != self._saved_state
 
     @property
     def can_undo(self):
@@ -123,6 +131,7 @@ class GameManager:
             self.market.snapshot(),
             self.quests.snapshot(),
             tuple(sorted((key, self._credits.search(key)) for key in self._credits.keys())),
+            self._world.changes(),
         )
 
     def _restore(self, state):
@@ -133,6 +142,7 @@ class GameManager:
         self.shop.restore(state.shop)
         self.market.restore(state.market)
         self.quests.restore(state.journal)
+        self._world.restore_changes(state.world)
         self._credits = HashTable()
         for identity, gold in state.credits:
             self._credits.insert(identity, gold)
@@ -162,8 +172,9 @@ class GameManager:
 
     def save(self):
         state = self.snapshot()
-        self._revision = self._store.save(self.character, self.stats, state, self._revision)
-        self._saved_state = state
+        position = self._world.checkpoint()
+        self._revision = self._store.save(self.character, self.stats, state, self._revision, position)
+        self._saved_state, self._saved_position = state, position
 
     def undo(self):
         return self.history.undo(self._restore)
@@ -388,3 +399,157 @@ class GameManager:
 
     def shift_stop(self):
         return self._shift.stop()
+
+    def world_view(self):
+        world = self._world
+        target = world.aim.enemy
+        block = world.aim.block
+        foes = tuple(
+            CreatureView(foe.key, foe.creature.family, (foe.x, foe.y, foe.z, foe.yaw), foe.flash > 0, foe.windup > 0)
+            for foe in world.enemies.values() if hypot(foe.x - world.x, foe.z - world.z) < 24
+        )
+        markers = tuple((name, x, z, "site:" + tag in world.ledger) for tag, name, x, z in LANDMARKS)
+        return ExpeditionView(
+            world.checkpoint(), world.zone, block.material.name.title() if block else "",
+            (target.creature.name, target.hp, target.creature.health, bool(target.windup > 0)) if target else (),
+            self.character.current_health, self.stats.total_health, world.stamina, world.guard, world.swing,
+            world.damage_flash, world.message, foes, world.selected,
+            sum(key.startswith("site:") for key in world.ledger), markers,
+            block.block if block else None,
+        )
+
+    def world_materials(self):
+        return tuple((self.item(DROPS[block]), self.inventory.get_item_quantity(DROPS[block]))
+                     for block in BUILD_BLOCKS)
+
+    def world_look(self, yaw, pitch):
+        self._world.look(yaw, pitch)
+
+    def world_select(self, index):
+        self._world.select(index)
+
+    def world_faces(self, chunk):
+        return self._world.terrain.faces(chunk)
+
+    def world_render_changes(self):
+        changed = set(self._world.terrain.changed)
+        self._world.terrain.changed.clear()
+        return id(self._world), changed, self._world.terrain.version
+
+    def world_map(self, center_x, center_z, radius):
+        terrain = self._world.terrain
+        samples = []
+        for z in range(center_z - radius, center_z + radius + 1):
+            for x in range(center_x - radius, center_x + radius + 1):
+                height, material = terrain.top_visible(x, z)
+                samples.append((x, z, height, biome(x, z), material))
+        return tuple(samples)
+
+    def world_note(self, message):
+        self._world.note(message)
+
+    def world_recall(self):
+        self._world.recall()
+        self._world.note("Back at the guild camp. Rest here to recover your health.")
+
+    def world_rest(self):
+        def rest():
+            if self._world.zone != "Ember Camp":
+                raise GameError("Return to Ember Camp to rest.")
+            self.character.current_health = self.stats.total_health
+        self._change("Rest at camp", rest)
+        self._world.note("You rested by the emberstones. Health restored.")
+
+    def world_drink(self):
+        def drink():
+            if self.character.current_health >= self.stats.total_health:
+                raise GameError("Your health is already full.")
+            for identity, healing in ((103, 30), (1022, 30), (1024, 65)):
+                if self.inventory.remove_item_by_id(identity):
+                    self.character.current_health = min(self.stats.total_health, self.character.current_health + healing)
+                    return self.item(identity).name
+            raise GameError("You do not have a health potion.")
+        name = self._change("Drink potion", drink)
+        self._world.note(f"You drank a {name}.")
+
+    def world_mine(self):
+        world = self._world
+        cell, material = world.mine_target()
+        item = self.item(DROPS[material])
+
+        def mine():
+            if not self.inventory.add_item(item):
+                raise GameError("Your pack is full. The block stays in place.")
+            return world.terrain.set_block(cell, Block.AIR)
+
+        self._change(f"Mine {item.name}", mine)
+        world.swing = .22
+        world.update_aim()
+        world.note(f"+1 {item.name}")
+
+    def world_place(self):
+        world = self._world
+        cell, material = world.build_target()
+        item = self.item(DROPS[material])
+
+        def place():
+            if not self.inventory.remove_item_by_id(item.item_id):
+                raise GameError(f"You need {item.name} in your pack.")
+            return world.terrain.set_block(cell, material)
+
+        self._change(f"Place {item.name}", place)
+        world.swing = .19
+        world.update_aim()
+        world.note(f"Placed {item.name}.")
+
+    def _expedition_award(self, gold, xp):
+        self.character.gold += gold
+        levels = self.character.grant_xp(xp)
+        self._sync_stats()
+        if levels:
+            self.character.current_health = self.stats.total_health
+        # Whole-inventory action snapshots cannot be replayed across a new combat reward.
+        self.history = UndoRedoSystem()
+        return levels
+
+    def world_strike(self):
+        world = self._world
+        foe, critical, damage = world.strike(self.stats.total_attack, self.stats.critical_chance)
+        if foe is None:
+            world.note("Step closer and center the reticle on a creature.")
+        elif foe.hp > 0:
+            world.note(f"{'Critical hit' if critical else 'Hit'} · {damage} damage to {foe.creature.name}.")
+        else:
+            creature = foe.creature
+            levels = self._expedition_award(creature.gold, creature.xp)
+            world.note(f"{creature.name} defeated · +{creature.gold} gold, +{creature.xp} XP"
+                       + (f" · Level {self.character.level}!" if levels else ""))
+
+    def world_primary(self):
+        if self._world.aim.enemy is not None or self._world.aim.block is None:
+            self.world_strike()
+        else:
+            self.world_mine()
+
+    def world_tick(self, dt, control):
+        world = self._world
+        attacks, discovery = world.tick(dt, control, self.stats.speed)
+        for creature in attacks:
+            damage = max(1, creature.damage - self.stats.total_defense // 4)
+            if world.guard:
+                shield = self.equipment.get("Shield")
+                damage = max(1, damage // (4 if shield else 2))
+            self.character.current_health = max(0, self.character.current_health - damage)
+            world.damage_flash = .4
+            world.note(f"{'Blocked part of the hit' if world.guard else creature.name + ' hit you'} · {damage} damage.")
+            self.history = UndoRedoSystem()
+            if self.character.current_health == 0:
+                cost = min(self.character.gold, 20)
+                self.character.gold -= cost
+                world.recall()
+                self.character.current_health = self.stats.total_health
+                world.note(f"The guild rescued you. You recovered at camp and paid {cost} gold.")
+                return
+        if discovery and world.remember("site:" + discovery[0]):
+            self._expedition_award(15, 24)
+            world.note(f"Discovered {discovery[1]} · +15 gold, +24 XP.")

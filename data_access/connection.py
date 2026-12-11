@@ -4,7 +4,7 @@ import sqlite3
 from pathlib import Path
 
 DATABASE_PATH = Path(__file__).resolve().with_name("rpg.db")
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def get_connection(database=DATABASE_PATH):
