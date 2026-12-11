@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick3D
+import LootForge 1.0
 
 Item {
     id: root
@@ -13,11 +14,11 @@ Item {
     property bool hasShield: false
     property bool hasBoots: false
     property bool hasAccessory: false
-    property color weaponColor: "#a7bac1"
-    property color armorColor: "#9399ac"
-    property color shieldColor: "#bd985f"
+    property var heroParts: []
+    property var worn: ({})
+    property var heroColors: ({})
     property bool reducedMotion: false
-    property real yaw: -14
+    property real yaw: -19
     property real pitch: 0
     property real sparkPhase: 1
     property bool sparking: false
@@ -65,15 +66,17 @@ Item {
         camera: stageCamera
         PerspectiveCamera {
             id: stageCamera
-            position: Qt.vector3d(0, 83, root.mode === "hero" ? 345 : 290)
-            eulerRotation.x: -10
+            position: root.mode === "hero" ? Qt.vector3d(0, 92, 305) : Qt.vector3d(0, 83, 290)
+            eulerRotation.x: root.mode === "hero" ? -8 : -10
             fieldOfView: root.mode === "hero" ? 40 : 46
         }
         DirectionalLight {
             eulerRotation: Qt.vector3d(-32, -38, 6)
-            color: "#ffdab1"
-            ambientColor: "#675568"
-            brightness: 1.6
+            color: root.mode === "hero" ? "#f4decc" : "#ffdab1"
+            ambientColor: root.mode === "hero" ? "#a99aab" : "#675568"
+            brightness: root.mode === "hero" ? 1.55 : 1.6
+            castsShadow: root.mode === "hero"
+            shadowFactor: 23
         }
         DirectionalLight { eulerRotation: Qt.vector3d(20, 142, 0); color: "#a172a5"; brightness: 0.9 }
         PointLight { position: Qt.vector3d(85, 85, -55); color: "#f77737"; brightness: 3.2 }
@@ -84,52 +87,42 @@ Item {
 
         Node {
             visible: root.mode === "hero"
-            eulerRotation: Qt.vector3d(root.pitch, root.yaw, 0)
-            Part { position: Qt.vector3d(0, 45, -1); scale: Qt.vector3d(0.52, 0.66, 0.27); tint: "#51353b" }
-            Part { visible: root.hasArmor; position: Qt.vector3d(0, 55, 5); scale: Qt.vector3d(0.61, 0.45, 0.31); tint: root.armorColor }
-            Part { visible: root.hasArmor; position: Qt.vector3d(0, 49, 23); scale: Qt.vector3d(0.25, 0.31, 0.04); tint: "#b57a52"; eulerRotation.z: 45 }
-            Part { position: Qt.vector3d(0, 29, -16); scale: Qt.vector3d(0.55, 1.05, 0.07); tint: "#753d36"; eulerRotation.x: -10 }
-            Part { position: Qt.vector3d(0, 14, 1); scale: Qt.vector3d(0.55, 0.10, 0.31); tint: "#986a4a" }
-            Part { source: "#Cylinder"; position: Qt.vector3d(0, 85, 0); scale: Qt.vector3d(0.19, 0.18, 0.19); tint: "#86574f"; metal: 0 }
-            Part { source: "#Sphere"; position: Qt.vector3d(0, 104, 0); scale: Qt.vector3d(0.32, 0.36, 0.31); tint: "#aa7160"; metal: 0 }
-            Part { source: "#Sphere"; visible: !root.hasHelmet; position: Qt.vector3d(0, 111, -5); scale: Qt.vector3d(0.33, 0.29, 0.30); tint: "#4d3239"; metal: 0 }
-            Part { source: "#Sphere"; visible: !root.hasHelmet; position: Qt.vector3d(0, 96, 5); scale: Qt.vector3d(0.228, 0.19, 0.26); tint: "#563943"; metal: 0 }
-            Part { visible: !root.hasArmor; position: Qt.vector3d(0, 50, 14); scale: Qt.vector3d(0.08, 0.51, 0.03); tint: "#b47a51"; eulerRotation.z: -29 }
-            Part { position: Qt.vector3d(0, 14, 17); scale: Qt.vector3d(0.13, 0.13, 0.032); tint: "#dda86b"; eulerRotation.z: 45 }
-            Part { source: "#Sphere"; visible: root.hasHelmet; position: Qt.vector3d(0, 110, -2); scale: Qt.vector3d(0.37, 0.35, 0.37); tint: "#8a95a5" }
-            Part { visible: root.hasHelmet; position: Qt.vector3d(0, 101, 14); scale: Qt.vector3d(0.32, 0.13, 0.1); tint: "#343949" }
-            Part { position: Qt.vector3d(-7, 104, 14); scale: Qt.vector3d(0.036, 0.022, 0.016); tint: "#382d3a" }
-            Part { position: Qt.vector3d(7, 104, 14); scale: Qt.vector3d(0.036, 0.022, 0.016); tint: "#382d3a" }
+            Part { position: Qt.vector3d(-96, 46, -64); scale: Qt.vector3d(.15, 1.75, .34); tint: "#332832" }
+            Part { position: Qt.vector3d(96, 46, -64); scale: Qt.vector3d(.15, 1.75, .34); tint: "#332832" }
             Repeater3D {
-                model: 2
-                delegate: Node {
+                model: 15
+                delegate: Part {
                     required property int index
-                    property int side: index === 0 ? -1 : 1
-                    Part { position: Qt.vector3d(parent.side * 34, 57, 0); scale: Qt.vector3d(0.2, 0.19, 0.26); tint: root.hasArmor ? root.armorColor : "#72473f"; eulerRotation.z: parent.side * 14 }
-                    Part { position: Qt.vector3d(parent.side * 39, 33, 0); scale: Qt.vector3d(0.16, 0.38, 0.16); tint: "#865950"; eulerRotation.z: parent.side * 15 }
-                    Part { position: Qt.vector3d(parent.side * 46, 13, 0); scale: Qt.vector3d(0.17, 0.15, 0.17); tint: "#493743" }
-                    Part { position: Qt.vector3d(parent.side * 15, -7, 0); scale: Qt.vector3d(0.24, 0.46, 0.22); tint: root.hasGreaves ? "#8495a0" : "#484353" }
-                    Part { position: Qt.vector3d(parent.side * 16, -28, 7); scale: Qt.vector3d(0.25, 0.12, 0.33); tint: root.hasBoots ? "#ac8055" : "#3b2d35" }
+                    property real angle: Math.PI * index / 14
+                    position: Qt.vector3d(Math.cos(angle) * 96, 122 + Math.sin(angle) * 67, -64)
+                    eulerRotation.z: index * 180 / 14
+                    scale: Qt.vector3d(.13, .24, .29)
+                    tint: index % 2 ? "#4e3942" : "#49333e"
                 }
             }
-            Node {
-                visible: root.hasWeapon
-                position: Qt.vector3d(48, 10, 9)
-                eulerRotation.z: -24
-                Part { position.y: 30; scale: Qt.vector3d(0.10, 0.60, 0.04); tint: root.weaponColor; metal: 0.50 }
-                Part { source: "#Cone"; position.y: 58; scale: Qt.vector3d(0.10, 0.12, 0.05); tint: root.weaponColor; metal: 0.50 }
-                Part { position: Qt.vector3d(0, 29, 2.4); scale: Qt.vector3d(0.026, 0.50, 0.02); tint: "#655460" }
-                Part { position.y: 2; scale: Qt.vector3d(0.27, 0.05, 0.09); tint: "#c1935b" }
-                Part { position.y: -9; scale: Qt.vector3d(0.07, 0.22, 0.06); tint: "#5e3b32" }
+            Part { position: Qt.vector3d(-94, 12, -62); tint: "#875646"; scale: Qt.vector3d(.25, .035, .33) }
+            Part { position: Qt.vector3d(94, 12, -62); tint: "#875646"; scale: Qt.vector3d(.25, .035, .33) }
+            Part { position: Qt.vector3d(-91, 20, -54); source: "#Sphere"; tint: "#e3a470"; emission: "#532308"; scale: Qt.vector3d(.06, .14, .07) }
+            Part { position: Qt.vector3d(91, 20, -54); source: "#Sphere"; tint: "#e3a470"; emission: "#532308"; scale: Qt.vector3d(.06, .14, .07) }
+        }
+
+        Node {
+            visible: root.mode === "hero"
+            eulerRotation: Qt.vector3d(root.pitch, root.yaw, 0)
+            Repeater3D {
+                model: root.heroParts
+                delegate: Model {
+                    id: layer
+                    required property var modelData
+                    visible: !modelData.slot || (Boolean(root.worn[modelData.slot]) !== modelData.absent)
+                    geometry: RowanMesh { meshName: layer.modelData.mesh }
+                    materials: PrincipledMaterial {
+                        baseColor: root.heroColors[layer.modelData.variant] || layer.modelData.color
+                        metalness: layer.modelData.metal
+                        roughness: .70 - layer.modelData.metal * .42
+                    }
+                }
             }
-            Node {
-                visible: root.hasShield
-                position: Qt.vector3d(-42, 29, 19)
-                Part { source: "#Cylinder"; scale: Qt.vector3d(0.42, 0.052, 0.50); eulerRotation.x: 90; tint: root.shieldColor }
-                Part { source: "#Cylinder"; position.z: 4; scale: Qt.vector3d(0.30, 0.05, 0.37); eulerRotation.x: 90; tint: "#6d8495" }
-                Part { source: "#Sphere"; position.z: 8; scale: Qt.vector3d(0.14, 0.14, 0.08); tint: "#dcc293" }
-            }
-            Part { visible: root.hasAccessory; source: "#Sphere"; position: Qt.vector3d(10, 76, 15); scale: Qt.vector3d(.12, .12, .10); tint: "#e4854d" }
         }
 
         Node {

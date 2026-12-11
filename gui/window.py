@@ -8,11 +8,13 @@ from PySide6.QtWidgets import QCheckBox, QFrame, QHBoxLayout, QMainWindow, QMess
 
 from gui.art import ROOT
 from gui.components import Meter, button, label, progress
+from gui.guide_page import GuidePage
 from gui.jobs import Job
 from gui.journal_pages import DashboardPage, PerformancePage, QuestsPage, StatisticsPage
 from gui.pack_pages import EquipmentPage, InventoryPage
 from gui.theme import STYLES
 from gui.trade_pages import CraftingPage, MarketPage
+from gui.tavern_page import TavernPage
 
 
 class MainWindow(QMainWindow):
@@ -21,6 +23,7 @@ class MainWindow(QMainWindow):
         ("Equipment", "⚔", EquipmentPage), ("Market", "◈", MarketPage),
         ("Crafting", "✦", CraftingPage), ("Quests", "⚑", QuestsPage),
         ("Statistics", "▥", StatisticsPage), ("DSA Performance", "⌁", PerformancePage),
+        ("Tavern", "♣", TavernPage), ("Guild Guide", "?", GuidePage),
     )
 
     def __init__(self, game, force_fallback=False, preferences=None):
@@ -71,8 +74,11 @@ class MainWindow(QMainWindow):
             QShortcut(QKeySequence("Ctrl+Y"), self, activated=self.redo),
             QShortcut(QKeySequence("Ctrl+S"), self, activated=self.save),
         ]
-        self.current_page = "Dashboard"
-        self.navigate(self.current_page)
+        first_launch = not self.settings.value("guide/introduced", False, type=bool)
+        self.navigate("Guild Guide" if first_launch else "Dashboard")
+        if first_launch:
+            self.settings.setValue("guide/introduced", True)
+            self.settings.sync()
 
     def _sidebar(self):
         panel = QFrame()

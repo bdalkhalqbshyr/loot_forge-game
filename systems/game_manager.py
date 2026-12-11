@@ -20,6 +20,7 @@ from systems.item_service import ItemManager
 from systems.market_system import MarketSystem
 from systems.quest_system import QuestSystem
 from systems.shop_system import ShopSystem
+from systems.tavern_system import GoblinShift, MimicMatch
 from systems.undo_redo import Action, UndoRedoSystem
 
 DEFAULT_SAVE = DATABASE_PATH.parent.parent / "lootforge-save.db"
@@ -63,6 +64,8 @@ class GameManager:
                 staged.unlink(missing_ok=True)
         self._store = SaveRepository(path)
         self._character_id = character_id
+        self._match = MimicMatch()
+        self._shift = GoblinShift()
         self.reload()
 
     def reload(self):
@@ -358,3 +361,30 @@ class GameManager:
     @staticmethod
     def performance_benchmark(size):
         return benchmark(size)
+
+    def match_view(self):
+        return self._match.view()
+
+    def match_start(self):
+        return self._match.start()
+
+    def match_flip(self, index):
+        return self._match.flip(index)
+
+    def match_cover(self):
+        return self._match.cover()
+
+    def shift_view(self):
+        return self._shift.view()
+
+    def shift_start(self, practice=False):
+        return self._shift.start(practice)
+
+    def shift_strike(self, index):
+        return self._shift.strike(index)
+
+    def shift_next_wave(self):
+        return self._shift.next_wave()
+
+    def shift_stop(self):
+        return self._shift.stop()

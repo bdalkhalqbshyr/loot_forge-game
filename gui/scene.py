@@ -2,12 +2,14 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import QMetaObject, QPointF, QRectF, QTimer, QUrl, Qt
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtCore import QMetaObject, QRectF, QTimer, QUrl, Qt
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QStackedLayout, QWidget
 
 from gui.art import arch, ellipse, icon, line, polygon
-from gui.theme import EMBER, GOLD, MUTED, font, rarity_color
+from gui.hero_mesh import colors_for
+from gui.hero_paint import painted_hero
+from gui.theme import GOLD, rarity_color
 
 
 class SceneFallback(QWidget):
@@ -17,7 +19,7 @@ class SceneFallback(QWidget):
         self.gear = {}
         self.item = None
         self.sparks = False
-        self.angle = 0
+        self.angle = -19
         self.setAccessibleName(f"{mode.title()} illustration")
 
     def paintEvent(self, event):
@@ -31,27 +33,14 @@ class SceneFallback(QWidget):
         arch(p, -54, -60, 108, 126, "#39272e", "#624345")
         ellipse(p, (-84, 53, 168, 29), "#140f18", "#6c4944")
         ellipse(p, (-70, 54, 140, 18), "#32242e", "#9c654c")
-        p.translate(self.angle, 0)
         if self.mode == "item" and self.item:
             image = icon(self.item)
             p.drawPixmap(QRectF(-59, -70, 118, 118), image, QRectF(image.rect()))
         elif self.mode == "hero":
-            polygon(p, [(-24, -38), (27, -37), (43, 62), (-41, 62)], "#694050", "#965346")
-            polygon(p, [(-26, -36), (26, -36), (35, -16), (20, 20), (-20, 20), (-35, -16)],
-                    "#687b87" if "Chest" in self.gear else "#514152", "#be9169")
-            ellipse(p, (-16, -69, 32, 33), "#6a8091" if "Head" in self.gear else "#bf7f6c", "#c69a79")
-            line(p, [(-10, -53), (10, -53)], "#2c2531", 3)
-            for sign in (-1, 1):
-                line(p, [(sign * 28, -24), (sign * 40, 5)], "#92706a", 10)
-                line(p, [(sign * 13, 20), (sign * 16, 56)], "#87919c" if "Legs" in self.gear else "#4e4456", 13)
-                line(p, [(sign * 11, 58), (sign * 23, 58)], "#b9825d" if "Boots" in self.gear else "#4e3640", 9)
-            if "Weapon" in self.gear:
-                line(p, [(43, 23), (59, -52)], rarity_color(self.gear["Weapon"]).name(), 4)
-                line(p, [(35, 4), (57, 9)], GOLD, 4)
-            if "Shield" in self.gear:
-                ellipse(p, (-62, -24, 39, 52), "#8f745f", "#e2ae70")
-            if "Accessory" in self.gear:
-                ellipse(p, (4, -32, 11, 11), EMBER, GOLD)
+            palette = tuple(sorted(colors_for(self.gear).items()))
+            image = painted_hero(self.angle, tuple(sorted(self.gear)), palette)
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            p.drawImage(QRectF(-99, -87, 198, 157), image)
         else:
             polygon(p, [(-59, 59), (-50, 42), (49, 42), (57, 59)], "#302432", "#875b53")
             polygon(p, [(-40, 42), (-30, 26), (-18, 24), (-14, 3), (-62, -7), (-86, -23),
@@ -83,6 +72,8 @@ class SceneView(QWidget):
     def _create_quick(self):
         try:
             from PySide6.QtQuickWidgets import QQuickWidget
+            from gui.hero_geometry import register
+            register()
         except ImportError as error:
             self.messages.append(str(error))
             return
@@ -104,6 +95,12 @@ class SceneView(QWidget):
         if status.name == "Ready" and self.quick.rootObject() is not None:
             self.quick.rootObject().setProperty("mode", self.mode)
             self.stack.setCurrentWidget(self.quick)
+            if self.mode == "hero":
+                from gui.hero_geometry import descriptions
+                self.quick.rootObject().setProperty("heroParts", descriptions())
+                self.set_gear(self.fallback.gear.items())
+            elif self.fallback.item is not None:
+                self.set_item(self.fallback.item)
         elif status.name == "Error":
             self._error(None, "\n".join(entry.toString() for entry in self.quick.errors()))
 
@@ -124,9 +121,8 @@ class SceneView(QWidget):
             ("Head", "Helmet"), ("Chest", "Armor"), ("Legs", "Greaves"), ("Weapon", "Weapon"),
             ("Shield", "Shield"), ("Boots", "Boots"), ("Accessory", "Accessory"),
         )}
-        for slot, key in (("Weapon", "weaponColor"), ("Chest", "armorColor"), ("Shield", "shieldColor")):
-            if slot in self.fallback.gear:
-                properties[key] = rarity_color(self.fallback.gear[slot])
+        properties["worn"] = {slot: True for slot in self.fallback.gear}
+        properties["heroColors"] = colors_for(self.fallback.gear)
         self.set_properties(**properties)
 
     def set_item(self, item):
@@ -139,7 +135,7 @@ class SceneView(QWidget):
             root = self.quick.rootObject()
             root.setProperty("yaw", root.property("yaw") + change)
         else:
-            self.fallback.angle = max(-16, min(16, self.fallback.angle + change / 2))
+            self.fallback.angle = (self.fallback.angle + change) % 360
             self.fallback.update()
 
     def spark(self, reduced):

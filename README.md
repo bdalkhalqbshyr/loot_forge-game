@@ -25,6 +25,10 @@ The seed command creates a database from `data_access/schema.sql` and `data_acce
 
 ## Play
 
+The **Guild Guide** opens on first launch. Reopen it from the sidebar to revisit any of the six lessons.
+
+At the **Tavern**, play **Mimic Match** to find six pairs in as few turns as possible. In **Goblin Shift**, click the goblin or press the matching key from 1 to 9. The bearded foreman costs two points. Untimed practice lets you advance each wave by hand, with a separate personal best. Records are kept locally.
+
 - **Inventory** lets you drag stacks to move, merge or swap them. Tab to the grid and use the arrow keys to select and Enter to inspect. Use the filters to find an item by name, type or rarity. Discard asks for confirmation.
 - **Equipment** compares compatible gear against the current item before you equip it. Drag the hero to rotate, or use the arrow buttons. The accessory slot and the six armor and weapon slots each accept their designated item kind.
 - **Market** includes the fixed-price quartermaster, the guild exchange, and selling from your pack. The exchange fills eligible offers from lowest price upward. The guild reprices its own stock from supply and recent net demand. Player listings keep their asking price.
@@ -59,6 +63,6 @@ BST height h can reach n for sorted insertions. The benchmark excludes index con
 
 ## Visual assets
 
-The item icons, QPainter forge mural, painted fallback stages and Qt Quick 3D geometry were made for this project. Run `python -m gui.generate_assets` to regenerate the item PNGs. The interface uses system Georgia and Segoe UI fonts. No third-party art assets are bundled.
+The item icons, QPainter forge mural, tavern artwork, and Qt Quick 3D meshes were made for this project. Rowan’s sculpted mesh drives both the rotatable 3D model and the painted fallback. Run `python -m gui.generate_assets` to regenerate the item PNGs. The interface uses system Georgia and Segoe UI fonts. No third-party art assets are bundled.
 
-[Page captures](screenshots/contact-sheet.png) show the eight screens. The workspace did not contain SPEC.md. The palette, folder decisions and capacity-20 sample follow the project brief and the choices recorded in [PLAN.md](PLAN.md).
+[Page captures](screenshots/contact-sheet.png) show the desktop screens. The workspace did not contain SPEC.md. The palette, folder decisions and capacity-20 sample follow the project brief and the choices recorded in [PLAN.md](PLAN.md).

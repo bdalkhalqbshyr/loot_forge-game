@@ -142,3 +142,78 @@ def test_pack_drag_payload_moves_stack_and_can_undo(window):
     assert window.game.pack_slot(target).item is stack.item
     window.undo()
     assert window.game.pack_slot(source).item is stack.item
+
+
+def test_first_launch_guide_navigation_and_return(window, tmp_path, app):
+    assert window.current_page == "Guild Guide"
+    guide = window.pages["Guild Guide"]
+    QTest.mouseClick(guide.next, Qt.MouseButton.LeftButton)
+    assert guide.index == 1 and guide.counter.text() == "Lesson 2 of 6"
+    QTest.mouseClick(guide.topics[-1], Qt.MouseButton.LeftButton)
+    QTest.mouseClick(guide.next, Qt.MouseButton.LeftButton)
+    assert window.current_page == "Dashboard"
+    QTest.mouseClick(window.nav["Guild Guide"], Qt.MouseButton.LeftButton)
+    assert window.current_page == "Guild Guide"
+    preferences = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
+    reopened = MainWindow(window.game, force_fallback=True, preferences=preferences)
+    assert reopened.current_page == "Dashboard"
+    reopened.close()
+    app.processEvents()
+
+
+def test_mimic_match_can_finish_from_the_tavern_ui(window):
+    window.navigate("Tavern")
+    page = window.pages["Tavern"]
+    match = page.match
+    QTest.mouseClick(match.start_button, Qt.MouseButton.LeftButton)
+    deck = window.game._match.deck  # Inspect the shuffled deck to drive a deterministic UI win.
+    for trinket in set(deck):
+        for index, card in enumerate(deck):
+            if card == trinket:
+                QTest.mouseClick(match.tiles[index], Qt.MouseButton.LeftButton)
+    assert window.game.match_view().finished
+    assert match.best.text() == "Best · 6 turns"
+    assert window.settings.value(match.RECORD, 0, type=int) == 6
+    assert not window.game.dirty
+
+
+def test_goblin_shift_keyboard_and_full_practice_round(window, app):
+    window.navigate("Tavern")
+    page = window.pages["Tavern"]
+    QTest.mouseClick(page.tabs[1], Qt.MouseButton.LeftButton)
+    shift = page.shift
+    QTest.mouseClick(shift.practice, Qt.MouseButton.LeftButton)
+    QTest.mouseClick(shift.start_button, Qt.MouseButton.LeftButton)
+    state = window.game.shift_view()
+    assert state.practice and not shift.wave_timer.isActive()
+    for index in range(state.total_waves):
+        target = next(position for position, kind in enumerate(state.tiles) if kind in ("green", "moss", "plum"))
+        if index == 0:
+            app.processEvents()
+            QTest.keyClick(shift.start_button, Qt.Key.Key_1 + target)
+        else:
+            QTest.mouseClick(shift.tiles[target], Qt.MouseButton.LeftButton)
+        assert window.game.shift_view().hits == index + 1
+        QTest.mouseClick(shift.next_button, Qt.MouseButton.LeftButton)
+        state = window.game.shift_view()
+    assert state.state == "finished" and state.score == 80
+    assert window.settings.value(shift.PRACTICE_RECORD, 0, type=int) == 80
+    assert not window.game.dirty
+
+
+def test_goblin_timed_round_advances_and_pauses_off_page(window, app):
+    window.navigate("Tavern")
+    page = window.pages["Tavern"]
+    page.select(1)
+    shift = page.shift
+    QTest.mouseClick(shift.start_button, Qt.MouseButton.LeftButton)
+    settle(lambda: window.game.shift_view().wave == 2)
+    window.navigate("Inventory")
+    app.processEvents()
+    assert not shift.wave_timer.isActive()
+    window.navigate("Tavern")
+    app.processEvents()
+    assert shift.wave_timer.isActive() and window.game.shift_view().wave == 2
+    QTest.mouseClick(shift.stop_button, Qt.MouseButton.LeftButton)
+    assert window.game.shift_view().state == "ready"
+    assert shift.practice.isEnabled() and not shift.wave_timer.isActive()

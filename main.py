@@ -34,7 +34,7 @@ def main():
     parser.add_argument("--smoke", action="store_true", help="Run the headless integration check.")
     parser.add_argument("--database", type=Path, help="Open or create a save at this path.")
     parser.add_argument("--2d", action="store_true", dest="fallback", help="Use painted previews with no 3D renderer.")
-    parser.add_argument("--screenshots", type=Path, help="Capture the eight pages and exit.")
+    parser.add_argument("--screenshots", type=Path, help="Capture the desktop pages and exit.")
     args = parser.parse_args()
     if args.smoke:
         integration_smoke()
