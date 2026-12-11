@@ -42,13 +42,17 @@ class ShopSystem:
         self.transactions.append((item.item_id, quantity, item.price, "Buy"))
         return price
 
+    @staticmethod
+    def sale_quote(item):
+        return item.price // 2
+
     def sell(self, character, inventory, item, quantity):
         if not inventory.remove_item_by_id(item.item_id, quantity):
             raise GameError("Your pack does not contain that quantity.")
         entry = self.stock.search(item.item_id)
         stock = entry.quantity if entry else 0
         self.stock.insert(item.item_id, GameShop(item, stock + quantity))
-        price = max(0, item.price // 2)
+        price = self.sale_quote(item)
         character.gold += price * quantity
         self.transactions.append((item.item_id, quantity, price, "Sell"))
         return price * quantity

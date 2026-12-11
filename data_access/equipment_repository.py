@@ -21,7 +21,7 @@ def clear(connection, character_id):
 def save(connection, character_id, capacity, equipment):
     for slot, item in equipment:
         slot_id = connection.execute("SELECT SlotID FROM EquipmentSlots WHERE SlotName = ?", (slot,)).fetchone()[0]
-        # Back out the bag grid, retaining the original foreign key to InventoryItem.
+        # Keep equipped gear beyond the pack grid while preserving its InventoryItem foreign key.
         cursor = connection.execute("""
             INSERT INTO InventoryItem (CharacterID, ItemID, SlotIndex, Quantity)
             VALUES (?, ?, ?, 1)

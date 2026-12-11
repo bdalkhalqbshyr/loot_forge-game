@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from algorithms.knapsack import Candidate, EXAMPLE, optimize
+from algorithms.performance import benchmark
 from algorithms.search_sort import binary_search, merge_sort
 from data_access.connection import DATABASE_PATH
 from data_access.save_repository import SaveRepository
@@ -266,3 +267,94 @@ class GameManager:
         vertices = (item_id, *graph.ancestors(item_id))
         return tuple((source, target, weight) for target in vertices
                      for source, weight in graph.predecessors(target))
+
+    def item_types(self):
+        return tuple(sorted(self.catalog.classify_by_type()))
+
+    def pack_slots(self):
+        return tuple(self.inventory.slots)
+
+    def pack_slot(self, index):
+        return self.inventory.get_slot(index)
+
+    def pack_summary(self):
+        return self.inventory.used_slots, self.inventory.capacity, self.inventory.total_weight
+
+    def equipment_slots(self):
+        return self.equipment.slots
+
+    def loadout(self):
+        return dict(self.equipment.snapshot())
+
+    def shop_offers(self):
+        return self.shop.offers()
+
+    def exchange_offers(self):
+        return self.market.active_listings()
+
+    def exchange_quote(self, item):
+        return self.market.dynamic_price(item)
+
+    def shop_sale_quote(self, item):
+        return self.shop.sale_quote(item)
+
+    def exchange_sale_quote(self, item):
+        return self.market.sale_quote(item)
+
+    def owned_items(self):
+        """Return each carried catalog item once with its total quantity."""
+        counts = HashTable()
+        for entry in self.inventory.items:
+            key = entry.item.item_id
+            counts.insert(key, counts.search(key, 0) + entry.quantity)
+        items = ((self.item(key), counts.search(key)) for key in counts.keys())
+        return merge_sort(items, key=lambda entry: entry[0].name.casefold())
+
+    def recipes(self):
+        return self.crafting.all_recipes()
+
+    def recipe(self, item_id):
+        return self.crafting.get_recipe(item_id)
+
+    def recipe_missing(self, item_id, times):
+        return self.crafting.missing_materials(item_id, self.inventory, times)
+
+    def recipe_preview(self, item_id, times):
+        trial = InventorySystem(self.inventory.capacity)
+        trial.restore(self.inventory.snapshot())
+        return self.crafting.craft(item_id, trial, times)
+
+    def recipe_raw_materials(self, item_id):
+        return tuple((self.item(key), count) for key, count in self.crafting.raw_materials(item_id))
+
+    def quest_journal(self):
+        return self.quests.ranked()
+
+    def quest_progress(self, quest):
+        return (self.quests.status(quest.quest_id), self.quests.blockers(quest, self.character),
+                self.quests.missing_items(quest, self.inventory))
+
+    def quest_dependencies(self, quest):
+        graph = self.quests.graph
+        ids = graph.bfs(quest.quest_id, reverse=True)
+        entries = tuple(self.quests.quests.search(key) for key in ids)
+        edges = tuple((source, key, None) for key in ids for source, _ in graph.predecessors(key))
+        return entries, edges
+
+    def recent_actions(self):
+        return tuple(action.label for action in self.history.get_history()[:5])
+
+    def trade_totals(self):
+        """Return shop and market totals for the current adventurer."""
+        bought = sum(qty * price for _, qty, price, direction in self.shop.transactions if direction == "Buy")
+        sold = sum(qty * price for _, qty, price, direction in self.shop.transactions if direction == "Sell")
+        for fill in self.market.transactions:
+            if fill.buyer_character_id == self.character.character_id:
+                bought += fill.total_price
+            if fill.seller_character_id == self.character.character_id:
+                sold += fill.total_price
+        return bought, sold
+
+    @staticmethod
+    def performance_benchmark(size):
+        return benchmark(size)

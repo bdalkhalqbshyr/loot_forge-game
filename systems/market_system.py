@@ -113,11 +113,14 @@ class MarketSystem:
         self._reprice(item)
         return total
 
+    def sale_quote(self, item):
+        return max(1, self.dynamic_price(item) * 3 // 5)
+
     def sell(self, seller, inventory, item, quantity=1):
         """Sell directly to the guild broker, moving items and paying immediately."""
         if type(quantity) is not int or quantity < 1 or seller.character_id == self.broker_id:
             raise GameError("Enter a valid quantity and seller.")
-        price = max(1, self.dynamic_price(item) * 3 // 5)
+        price = self.sale_quote(item)
         if not inventory.remove_item_by_id(item.item_id, quantity):
             raise GameError("Your pack does not contain that quantity.")
         listing = next((offer for offer in self.active_listings(item.item_id)

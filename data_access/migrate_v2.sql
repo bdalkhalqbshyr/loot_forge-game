@@ -109,6 +109,14 @@ DELETE FROM CharacterQuest WHERE ID NOT IN (
 );
 CREATE UNIQUE INDEX One_Character_Quest ON CharacterQuest(CharacterID, QuestID);
 
+-- Older saves permitted armor in another armor slot. Return those entries to their pack.
+DELETE FROM CharacterEquipment
+WHERE EXISTS (
+    SELECT 1 FROM InventoryItem b JOIN Item i ON i.ItemID = b.ItemID
+    WHERE b.InventoryItemID = CharacterEquipment.InventoryItemID
+      AND (i.EquipSlotID IS NOT CharacterEquipment.SlotID OR b.Quantity <> 1)
+);
+
 CREATE TRIGGER Equipment_Exact_Slot_Insert BEFORE INSERT ON CharacterEquipment
 WHEN NOT EXISTS (
     SELECT 1 FROM InventoryItem b JOIN Item i ON i.ItemID = b.ItemID

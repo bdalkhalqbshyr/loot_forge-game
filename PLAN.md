@@ -1,6 +1,6 @@
 # LootForge implementation plan
 
-The workspace and original RPG_Project.rar do not include SPEC.md. This plan uses the requirements in the project request. The exact SPEC directory layout, palette and knapsack input remain unverified. A provisional 20-capacity test will check an optimum of 260.
+The workspace and original RPG_Project.rar do not include SPEC.md. This plan uses the requirements in the project request. The exact SPEC directory layout, palette and knapsack input remain unverified. The project owner asked us to choose and apply a suitable design. The implementation uses a charcoal-and-ember palette, a single systems package, and a documented 20-capacity example with an optimum of 260.
 
 ## Baseline and verified gaps
 
@@ -28,3 +28,12 @@ The workspace and original RPG_Project.rar do not include SPEC.md. This plan use
 4. Build the eight dark-forge pages, QPainter and QGraphicsView interactions, Qt Quick 3D scenes with a fallback, keyboard shortcuts, feedback and reduced motion. Launch at 1280×720 and capture and inspect all pages. Document usage, algorithm complexity, assets, verification and remaining gaps.
 
 Run tests and start the entry point available at each boundary. Commit and report each phase separately.
+
+## Phase verification
+
+| Phase | Checks |
+| --- | --- |
+| Integration | 75 tests and a headless crafting smoke |
+| Gameplay | 83 tests and a transactional buy, equip, save and reload smoke |
+| Database | 87 tests, fresh seed reproducibility, exact slot constraints and original database migration |
+| Desktop | 91 tests, eight 1280×720 page captures, the item inspection capture, and native 3D and 2D fallback checks |

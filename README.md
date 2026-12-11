@@ -1,0 +1,64 @@
+# LootForge
+
+LootForge is a desktop RPG inventory and trading simulator for a Data Structures & Algorithms course. Start at the Ashen Forge with a pack, a wooden sword, and 1,000 gold. Trade with the guild, combine ingredients, upgrade your loadout, and work through the quest journal.
+
+## Run
+
+Use Python 3.10 or newer. The application was exercised on Windows with Python 3.14 and PySide6 6.12.
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python main.py
+.venv\Scripts\python -m pytest -q
+```
+
+On macOS and Linux, use `.venv/bin/python`. The first launch initializes `lootforge-save.db` from the included SQLite database. Use `python main.py --database path/to/save.db` to open or create another save, or add `--2d` to use the painted previews. The app falls back to the painted views when a 3D scene reports an error.
+
+```powershell
+python main.py --smoke
+python main.py --screenshots screenshots
+python -m data_access.seed custom-save.db
+```
+
+The seed command creates a database from `data_access/schema.sql` and `data_access/seed.sql`. It verifies SQLite integrity and foreign keys before installing the file. Pass `--replace` only when you intend to replace that database. Opening a compatible legacy save applies the numbered migrations in a transaction.
+
+## Play
+
+- **Inventory** lets you drag stacks to move, merge or swap them. Tab to the grid and use the arrow keys to select and Enter to inspect. Use the filters to find an item by name, type or rarity. Discard asks for confirmation.
+- **Equipment** compares compatible gear against the current item before you equip it. Drag the hero to rotate, or use the arrow buttons. The accessory slot and the six armor and weapon slots each accept their designated item kind.
+- **Market** includes the fixed-price quartermaster, the guild exchange, and selling from your pack. The exchange fills eligible offers from lowest price upward. The guild reprices its own stock from supply and recent net demand. Player listings keep their asking price.
+- **Crafting** shows the selected recipe's direct and transitive ingredients. Scroll to zoom, drag to pan, and use BFS and DFS to highlight the traversal. Raw-material totals combine shared intermediate demand before rounding their batches.
+- **Quests** use higher numeric priority first. Easy ranks 15, Medium 10, and Hard 5. Equal priorities retain ascending quest IDs. Complete prerequisites and deliver the listed items to claim a reward. Every level uses 100 × current level XP and carries surplus XP forward.
+- **Statistics** charts character totals and pack rarity. **DSA Performance** measures searches and sorts in a worker and runs the 0/1 optimizer. The built-in example reaches value **260** at capacity **20** by taking the sword, shield, and cuirass. The inventory optimizer treats each stack as one candidate.
+
+**Ctrl+S** saves, **Ctrl+Z** undoes, and **Ctrl+Y** redoes. History applies to the running session. Undo restores the inventory, gear, gold, stock, market demand, receipts, and quest progress together. Reduce motion skips counter transitions and traversal animation. Crafting then shows a short still spark effect.
+
+## Design and complexity
+
+The Qt pages call GameManager. GameManager coordinates the existing domain models, custom structures, and feature systems. Only the repositories open SQLite connections and execute SQL. Saves write one transaction and check a world revision to detect concurrent changes.
+
+| Structure or algorithm | Where it runs | Cost |
+| --- | --- | --- |
+| CustomArray | Inventory slots and optimizer rows | O(1) indexed access, O(c) occupancy or resize |
+| LinkedList | Catalog buckets and graph edges | O(1) prepend, O(n) search or remove |
+| Stack | Undo/redo, graph DFS, and BST traversal | O(1) push and pop |
+| Queue | Craft requests, BFS, and topological ordering | O(1) enqueue and dequeue |
+| HashTable | Catalog, crafting, quest state and market lookups | O(1) expected lookup, O(n) worst case and resize |
+| Binary search tree | Exchange offers indexed by price | O(h) key lookup, O(h + k) range query |
+| Heap | Ranked quest journal with FIFO tie-breaking | O(log n) insert or extract, O(1) peek |
+| Graph | Recipe and quest dependency paths | O(V + E) expected for BFS, DFS, and topological ordering |
+| Binary search | Sorted catalog and lookup benchmark | O(log n) after ordering |
+| Selection sort | Inventory sorting and benchmark | O(n²) time |
+| Merge sort | Ordered catalog and sort benchmark | O(n log n) time, O(n) auxiliary space |
+| 0/1 Knapsack | Best-value weighted pack | O(n × capacity) time and space |
+| Inventory add/remove | Item stacks in a pack with c slots | O(c) time |
+| Undo/redo snapshot | Restore the affected game session | Space scales with saved pack, journal and market data |
+
+BST height h can reach n for sorted insertions. The benchmark excludes index construction for the lookup measurements. Every search receives the same targets and each sort gets the same shuffled input.
+
+## Visual assets
+
+The item icons, QPainter forge mural, painted fallback stages and Qt Quick 3D geometry were made for this project. Run `python -m gui.generate_assets` to regenerate the item PNGs. The interface uses system Georgia and Segoe UI fonts. No third-party art assets are bundled.
+
+[Page captures](screenshots/contact-sheet.png) show the eight screens. The workspace did not contain SPEC.md. The palette, folder decisions and capacity-20 sample follow the project brief and the choices recorded in [PLAN.md](PLAN.md).
