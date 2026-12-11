@@ -45,8 +45,8 @@ LESSONS = (
     ), "potion", "Quests", "Open quests"),
     Lesson("Explore the Ashwild", "Learn to build and defend yourself beyond the guild’s ember gate.", (
         "Use WASD to move, Space to jump, and Shift to sprint. Click to look with the mouse or aim with the arrow keys.",
-        "Aim at blocks to mine or build. Aim at creatures to strike, and hold Q to guard when a creature winds up.",
-        "Follow the compass and map to discover ruins. If you need a break, recall to Ember Camp and rest.",
+        "Aim at blocks to mine or build. Time Q to parry a strike, press V to dodge, and chain three hits for a finisher.",
+        "Use J to open the journal and pin a field quest. G lights the beacon when you reach it. Recall to Ember Camp to rest.",
     ), "sword", "Ashwild", "Enter the Ashwild"),
     Lesson("Rest, play, and save", "Take a seat at The Soot & Spoon. The mimic and the goblins are waiting.", (
         "Play Mimic Match for pairs or Goblin Shift for a quick reflex challenge. Your personal bests are saved locally.",

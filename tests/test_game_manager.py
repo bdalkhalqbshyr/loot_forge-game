@@ -99,7 +99,9 @@ def test_wrong_slot_fails_and_replacement_updates_comparison(game):
 
 
 def test_quest_level_and_rewards(game):
-    assert [quest.difficulty_priority for quest in game.quests.ranked()] == [15, 15, 10, 10, 5, 5]
+    priorities = [quest.difficulty_priority for quest in game.quests.ranked()]
+    assert priorities == sorted(priorities, reverse=True)
+    assert [quest.difficulty_priority for quest in game.quests.ranked() if quest.quest_id <= 6] == [15, 15, 10, 10, 5, 5]
     with pytest.raises(GameError, match="level"):
         game.accept_quest(2)
     first = game.quests.ranked()[0]

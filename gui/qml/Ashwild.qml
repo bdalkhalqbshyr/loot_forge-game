@@ -9,6 +9,10 @@ Item {
     property vector3d target: Qt.vector3d(0, 0, 0)
     property bool showTarget: false
     property real swing: 0
+    property real sway: 0
+    property int combo: 0
+    property bool sidestep: false
+    property var beaconSignals: []
     property bool guard: false
     property bool carrying: true
     property color bladeColor: "#a77e58"
@@ -45,14 +49,14 @@ Item {
         PerspectiveCamera {
             id: eyes
             position: root.player
-            eulerRotation: Qt.vector3d(root.pitch, -root.heading, 0)
-            fieldOfView: 69
+            eulerRotation: Qt.vector3d(root.pitch, -root.heading, root.sidestep ? 3.2 : 0)
+            fieldOfView: root.sidestep ? 72 : 69
             clipNear: 6
             clipFar: 7200
             Node {
-                position: root.guard ? Qt.vector3d(23, -29, -72) : Qt.vector3d(47, -45, -77)
+                position: root.guard ? Qt.vector3d(23, -29, -72) : Qt.vector3d(47 + root.sway * 2, -45 - root.sway * 1.8, -77)
                 scale: Qt.vector3d(.83, .83, .83)
-                eulerRotation: Qt.vector3d(-20 - root.swing * 115, -17, 19 - root.swing * 126)
+                eulerRotation: Qt.vector3d(-20 - root.swing * 115, -17, 19 - root.swing * (root.combo === 3 ? 166 : 126))
                 Prop { position.y: 0; scale: Qt.vector3d(.12, .27, .14); tint: "#705047" }
                 Prop { visible: root.carrying; position.y: 13; scale: Qt.vector3d(.28, .035, .08); tint: "#be8e58" }
                 Prop { visible: root.carrying; position.y: 42; scale: Qt.vector3d(.078, .54, .034); tint: root.bladeColor }
@@ -104,18 +108,36 @@ Item {
         }
 
         Repeater3D {
+            model: root.beaconSignals
+            delegate: Node {
+                id: beacon
+                required property var modelData
+                position: Qt.vector3d(modelData.x, modelData.y, modelData.z)
+                Prop { position.y: 10; scale: Qt.vector3d(.77, .22, .77); tint: "#695761" }
+                Prop { position.y: 23; scale: Qt.vector3d(.64, .07, .64); tint: "#b48952" }
+                Prop { visible: beacon.modelData.lit; source: "#Sphere"; position.y: 35;
+                       scale: Qt.vector3d(.36, .34, .36); tint: "#ffd080"; glow: true }
+                Prop { visible: beacon.modelData.lit; source: "#Cone"; position.y: 85;
+                       scale: Qt.vector3d(.32, 1.25, .32); tint: "#ffc460"; opacity: .64; glow: true }
+                Prop { visible: beacon.modelData.lit; source: "#Cylinder"; position.y: 238;
+                       scale: Qt.vector3d(.065, 2.82, .065); tint: "#ffe099"; opacity: .55; glow: true }
+            }
+        }
+
+        Repeater3D {
             model: worldCreatures
             delegate: Node {
                 id: beast
                 required property var actor
-                property bool warden: actor.kind === "warden"
+                property bool bellkeeper: actor.kind === "bellkeeper"
+                property bool warden: actor.kind === "warden" || bellkeeper
                 property bool cinder: actor.kind === "cinder"
                 property color hide: actor.stagger ? "#e5a881" : actor.windup ? "#bd6651" :
-                                     warden ? "#727d80" : cinder ? "#a35b44" : "#7f9961"
-                property color trim: warden ? "#ac9a77" : cinder ? "#b77d4a" : "#a0ae69"
+                                     bellkeeper ? "#79586a" : warden ? "#727d80" : cinder ? "#a35b44" : "#7f9961"
+                property color trim: bellkeeper ? "#bd8b50" : warden ? "#ac9a77" : cinder ? "#b77d4a" : "#a0ae69"
                 position: Qt.vector3d(actor.x, actor.y, actor.z)
                 eulerRotation: Qt.vector3d(actor.windup ? -12 : actor.stagger ? 12 : 0, actor.yaw, 0)
-                scale: warden ? Qt.vector3d(1.12, 1.08, 1.1) : Qt.vector3d(.92, .93, .92)
+                scale: bellkeeper ? Qt.vector3d(1.38, 1.22, 1.27) : warden ? Qt.vector3d(1.12, 1.08, 1.1) : Qt.vector3d(.92, .93, .92)
 
                 Prop { position: Qt.vector3d(0, 62, 0); scale: Qt.vector3d(.57, .54, .36); tint: beast.hide }
                 Prop { position: Qt.vector3d(0, 59, 19); scale: Qt.vector3d(.36, .29, .07); tint: beast.trim }
@@ -133,6 +155,12 @@ Item {
                 Prop { position: Qt.vector3d(16, 22, 0); scale: Qt.vector3d(.22, .41, .21); tint: "#55564b" }
                 Prop { position: Qt.vector3d(-16, 6, 5); scale: Qt.vector3d(.27, .12, .33); tint: "#473a3c" }
                 Prop { position: Qt.vector3d(16, 6, 5); scale: Qt.vector3d(.27, .12, .33); tint: "#473a3c" }
+                Prop { visible: beast.bellkeeper; source: "#Cone"; position: Qt.vector3d(-19, 144, 5);
+                       eulerRotation.z: 23; scale: Qt.vector3d(.20, .23, .19); tint: "#d0a676" }
+                Prop { visible: beast.bellkeeper; source: "#Cone"; position: Qt.vector3d(19, 144, 5);
+                       eulerRotation.z: -23; scale: Qt.vector3d(.20, .23, .19); tint: "#d0a676" }
+                Prop { visible: beast.bellkeeper; position: Qt.vector3d(0, 61, 26);
+                       scale: Qt.vector3d(.14, .12, .07); tint: "#ee925d"; glow: true; eulerRotation.z: 45 }
                 Prop { visible: beast.warden; position: Qt.vector3d(-37, 60, 18); scale: Qt.vector3d(.24, .44, .07); tint: "#a49270" }
             }
         }

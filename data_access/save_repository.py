@@ -41,7 +41,7 @@ class SaveRepository:
                 )),
             }
 
-    def save(self, character, stats, state, revision, position):
+    def save(self, character, stats, state, revision, position, tracked_quest):
         character_id = character.character_id
         capacity = len(state.inventory[1])
         with closing(get_connection(self.path)) as connection, connection:
@@ -59,7 +59,7 @@ class SaveRepository:
             shop_repository.save(connection, character_id, state.shop)
             market_repository.save(connection, state.market)
             quest_repository.save(connection, character_id, state.journal)
-            world_repository.save(connection, character_id, position, state.world)
+            world_repository.save(connection, character_id, position, state.world, tracked_quest)
             connection.executemany("UPDATE Character SET Gold = ? WHERE CharacterID = ?",
                                    ((gold, identity) for identity, gold in state.credits))
         return character_revision + 1, world_revision + 1

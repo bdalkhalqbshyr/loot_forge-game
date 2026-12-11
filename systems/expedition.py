@@ -13,6 +13,15 @@ class CreatureView:
 
 
 @dataclass(frozen=True)
+class TrackedQuest:
+    title: str
+    objective: str
+    progress: str
+    location: tuple | None
+    ready: bool
+
+
+@dataclass(frozen=True)
 class ExpeditionView:
     pose: tuple
     zone: str
@@ -30,3 +39,9 @@ class ExpeditionView:
     explored: int
     markers: tuple
     selected_block: object
+    combo: int
+    dodging: bool
+    parry: bool
+    quest: TrackedQuest | None
+    beacons: tuple
+    interaction: str

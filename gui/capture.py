@@ -35,8 +35,15 @@ def capture_pages(window, directory, app):
         if name == "Crafting":
             page.traverse("bfs")
             QTimer.singleShot(405, lambda: page.forge.spark(window.reduced_motion))
-        if name == "Quests" and page.entries.count() > 1:
-            page.entries.setCurrentRow(1)
+        if name == "Quests":
+            page.filter.setCurrentIndex(page.filter.findData("field"))
+        if name == "Ashwild" and window.game.active_quest() is None:
+            try:
+                window.game.accept_quest(7)
+                window.game.quest_pin(7)
+            except ValueError:
+                pass
+            page.refresh()
         if slug == "tavern-mimic":
             page.select(0)
             page.match.start()

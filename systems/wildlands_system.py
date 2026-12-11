@@ -5,7 +5,7 @@ from math import atan2, cos, floor, hypot, inf, pi, sin
 
 from systems.errors import GameError
 from systems.world_terrain import (
-    AUTOMATIC, BUILD_BLOCKS, CEILING, LANDMARKS, PASSABLE, SPAWN, Block, Terrain,
+    AUTOMATIC, BEACONS, BUILD_BLOCKS, CEILING, LANDMARKS, PASSABLE, SPAWN, Block, Terrain,
     biome, chunk_at, ground, sample,
 )
 
@@ -30,6 +30,7 @@ class Creature:
 MOSS = Creature("Mossling", "moss", 26, 8, 2.05, 9, 23)
 CINDER = Creature("Cinder imp", "cinder", 36, 11, 2.7, 17, 34)
 WARDEN = Creature("Ruin warden", "warden", 57, 16, 1.7, 34, 58)
+BELLKEEPER = Creature("The Bellkeeper", "bellkeeper", 155, 23, 1.75, 95, 135)
 
 
 @dataclass
@@ -47,12 +48,14 @@ class Enemy:
     windup: float = 0
     flash: float = 0
     aggro: bool = False
+    stunned: float = 0
 
 
 @dataclass(frozen=True)
 class WorldChanges:
     edits: tuple = ()
     ledger: tuple = ()
+    metrics: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -77,11 +80,20 @@ class Wildlands:
         self.terrain = Terrain(changes.edits)
         self.ledger = set(changes.ledger)
         self._ledger_view = changes.ledger
+        self.metrics = {(kind, target): count for kind, target, count in changes.metrics}
+        self._metric_view = changes.metrics
         point = checkpoint if checkpoint is not None else (*SPAWN, 0, -.10)
         self.x, self.y, self.z, self.yaw, self.pitch = point
         self.vy = 0
         self.grounded = False
         self.guard = False
+        self.parry_window = 0.
+        self.dodge_time = self.dodge_cooldown = 0.
+        self.dodge_direction = (0., 0.)
+        self.dodge_origin = None
+        self.dodge_credited = self.evading = False
+        self.combo = 0
+        self.combo_time = 0.
         self.stamina = 100.0
         self.attack_delay = 0.0
         self.swing = 0.0
@@ -100,10 +112,13 @@ class Wildlands:
         return tuple(round(value, 3) for value in (self.x, self.y, self.z, self.yaw, self.pitch))
 
     def changes(self):
-        return WorldChanges(self.terrain.snapshot(), self._ledger_view)
+        return WorldChanges(self.terrain.snapshot(), self._ledger_view, self._metric_view)
 
     def restore_changes(self, state):
         self.terrain.restore(state.edits)
+        if state.metrics != self._metric_view:
+            self.metrics = {(kind, target): count for kind, target, count in state.metrics}
+            self._metric_view = state.metrics
         if state.ledger != self._ledger_view:
             self.ledger = set(state.ledger)
             self._ledger_view = state.ledger
@@ -122,6 +137,33 @@ class Wildlands:
         self._ledger_view = tuple(sorted(self.ledger))
         return True
 
+    def record(self, kind, target="*", count=1):
+        key = (kind, str(target))
+        self.metrics[key] = self.metrics.get(key, 0) + count
+        self._metric_view = tuple(sorted((key[0], key[1], total) for key, total in self.metrics.items()))
+
+    def objective_count(self, kind, target):
+        prefix = {"discover": "site:", "vanquish": "foe:", "light": "beacon:"}.get(kind)
+        if prefix:
+            return int(prefix + target in self.ledger)
+        return self.metrics.get((kind, target), 0)
+
+    def nearby_beacon(self):
+        for key, (name, x, y, z) in BEACONS.items():
+            if hypot(self.x - x - .5, self.z - z - .5) <= 2.6 and abs(self.y - y) < 2.4:
+                return key, name, "beacon:" + key in self.ledger
+        return None
+
+    def light_beacon(self):
+        near = self.nearby_beacon()
+        if near is None:
+            raise GameError("Move beside a beacon to light it.")
+        key, name, lit = near
+        if lit:
+            raise GameError(f"The {name} beacon is already burning.")
+        self.remember("beacon:" + key)
+        self.note(f"{name} beacon lit. The signal can be seen from camp.")
+
     def look(self, yaw, pitch):
         self.yaw = (self.yaw + yaw + pi) % (2 * pi) - pi
         self.pitch = max(-1.28, min(1.28, self.pitch + pitch))
@@ -131,6 +173,10 @@ class Wildlands:
         self.x, self.y, self.z = SPAWN
         self.yaw, self.pitch, self.vy = 0, -.10, 0
         self.guard, self.grounded = False, True
+        self.parry_window = self.dodge_time = self.dodge_cooldown = 0.
+        self.dodge_origin = None
+        self.evading = False
+        self.combo = self.combo_time = 0
         self.stamina = 100
         self.attack_delay = self.swing = 0
         for enemy in self.enemies.values():
@@ -178,6 +224,28 @@ class Wildlands:
             if not self._blocked(self.x, ground, self.z):
                 self.y = ground
         self.vy = 0
+
+    def dodge(self, forward, across):
+        if self.dodge_cooldown:
+            raise GameError("A moment before you can dodge again.")
+        if self.stamina < 22:
+            raise GameError("You need 22 stamina to dodge.")
+        if not self.grounded:
+            raise GameError("Land before dodging.")
+        if not forward and not across:
+            forward = 1
+        dx = sin(self.yaw) * forward + cos(self.yaw) * across
+        dz = -cos(self.yaw) * forward + sin(self.yaw) * across
+        length = hypot(dx, dz)
+        self.dodge_direction = dx / length, dz / length
+        self.dodge_origin = (self.x, self.y, self.z)
+        self.dodge_time, self.dodge_cooldown = .23, .72
+        self.dodge_credited = False
+        self.evading = True
+        self.stamina -= 22
+        self.guard = False
+        self.parry_window = 0
+        self.note("Sidestep")
 
     def select(self, index):
         if 0 <= index < len(BUILD_BLOCKS):
@@ -227,7 +295,7 @@ class Wildlands:
     @staticmethod
     def _box_hit(origin, vector, foe):
         low, high = 0, inf
-        bounds = ((foe.x - .43, foe.x + .43), (foe.y, foe.y + 1.6), (foe.z - .43, foe.z + .43))
+        bounds = ((foe.x - .50, foe.x + .50), (foe.y, foe.y + 1.6), (foe.z - .50, foe.z + .50))
         for value, speed, (near, far) in zip(origin, vector, bounds):
             if abs(speed) < 1e-8:
                 if not near <= value <= far:
@@ -256,6 +324,8 @@ class Wildlands:
     def strike(self, attack, critical_chance):
         """Spend stamina and resolve the nearest unoccluded foe within melee reach."""
         foe = self.aim.enemy
+        if self.dodge_time > 0:
+            raise GameError("Finish your sidestep before swinging.")
         if self.attack_delay > 0:
             raise GameError("Let your swing recover.")
         if self.stamina < 12:
@@ -263,14 +333,22 @@ class Wildlands:
         self.attack_delay, self.swing = .44, .30
         self.stamina -= 12
         if foe is None:
+            self.combo = self.combo_time = 0
             return None, False, 0
+        self.combo = self.combo % 3 + 1 if self.combo_time else 1
+        self.combo_time = 1.05
         critical = sample(floor(self.x * 1000), floor(self.time * 1000), 839) < critical_chance / 100
-        strength = max(1, round(attack * (1.45 if critical else .92)))
+        power = 1.46 if self.combo == 3 else .92
+        strength = max(1, round(attack * power * (1.48 if critical else 1)))
         foe.hp = max(0, foe.hp - strength)
         foe.flash = .19
         foe.aggro = True
+        if self.combo == 3:
+            foe.stunned = .40
+            foe.windup = 0
         if foe.hp == 0:
             self.remember("foe:" + foe.key)
+            self.record("hunt", foe.creature.family)
         self.update_aim()
         return foe, critical, strength
 
@@ -293,6 +371,7 @@ class Wildlands:
             ("ruin-warden", WARDEN, 1.5, -21.7),
             ("glassroot-imp", CINDER, -22.5, 8.5),
             ("broken-gate-warden", WARDEN, 23.4, -7.9),
+            ("bellkeeper", BELLKEEPER, 1.55, -40.65),
         ):
             if hypot(x - self.x, z - self.z) < 29:
                 self._spawn(key, profile, x, z)
@@ -319,9 +398,10 @@ class Wildlands:
             if abs(height - foe.y) <= 1.1 and not self._blocked(x, height, z, .31, 1.48):
                 foe.x, foe.y, foe.z = x, height, z
 
-    def _clear_strike(self, foe):
+    def _clear_strike(self, foe, pose=None):
         origin = (foe.x, foe.y + 1.05, foe.z)
-        offset = self.x - origin[0], self.y + 1.05 - origin[1], self.z - origin[2]
+        x, y, z = pose or (self.x, self.y, self.z)
+        offset = x - origin[0], y + 1.05 - origin[1], z - origin[2]
         distance = hypot(*offset)
         if distance <= .01:
             return True
@@ -335,10 +415,20 @@ class Wildlands:
         self.attack_delay = max(0, self.attack_delay - dt)
         self.swing = max(0, self.swing - dt)
         self.damage_flash = max(0, self.damage_flash - dt)
-        self.guard = control.guard and self.stamina > 3
-        running = control.sprint and not self.guard and self.stamina > 5 and (control.forward or control.across)
-        self.stamina = min(100, max(0, self.stamina + (-24 if running else -10 if self.guard else 26) * dt))
-        if control.jump and self.grounded:
+        self.dodge_cooldown = max(0, self.dodge_cooldown - dt)
+        self.combo_time = max(0., self.combo_time - dt)
+        if not self.combo_time:
+            self.combo = 0
+        guard_before = self.guard
+        self.guard = control.guard and self.stamina > 3 and self.dodge_time <= 0
+        self.parry_window = max(0., self.parry_window - dt) if self.guard else 0.
+        if self.guard and not guard_before:
+            self.parry_window = .23
+        running = (control.sprint and not self.guard and self.stamina > 5 and self.dodge_time <= 0
+                   and (control.forward or control.across))
+        recovery = 8 if self.attack_delay > .16 or self.dodge_time > 0 else 24
+        self.stamina = min(100, max(0, self.stamina + (-24 if running else -10 if self.guard else recovery) * dt))
+        if control.jump and self.grounded and self.dodge_time <= 0:
             self.vy = 6.6
             self.grounded = False
         heading = self.yaw
@@ -348,7 +438,11 @@ class Wildlands:
         if self.terrain.at(floor(self.x), floor(self.y), floor(self.z)) == Block.WATER:
             scale *= .62
         scale *= dt / max(1, hypot(dx, dz))
-        self._walk(dx * scale, dz * scale)
+        if self.dodge_time > 0:
+            dash_x, dash_z = self.dodge_direction
+            self._walk(dash_x * 10.5 * dt, dash_z * 10.5 * dt)
+        else:
+            self._walk(dx * scale, dz * scale)
         self._fall(dt)
         self.stream_creatures()
 
@@ -359,6 +453,9 @@ class Wildlands:
             if foe.hp <= 0:
                 continue
             foe.age += dt
+            foe.stunned = max(0, foe.stunned - dt)
+            if foe.stunned:
+                continue
             foe.cooldown = max(0, foe.cooldown - dt)
             dx, dz = self.x - foe.x, self.z - foe.z
             gap = hypot(dx, dz)
@@ -371,12 +468,18 @@ class Wildlands:
                 foe.windup -= dt
                 if foe.windup <= 0:
                     foe.cooldown = 1.2
-                    if close and self._clear_strike(foe):
-                        attacks.append(foe.creature)
+                    dodged_out = (self.dodge_time > 0 and self.dodge_origin
+                                  and hypot(self.dodge_origin[0] - foe.x, self.dodge_origin[2] - foe.z) < 1.65
+                                  and abs(self.dodge_origin[1] - foe.y) < 1.3)
+                    if (close and self._clear_strike(foe) or dodged_out and self._clear_strike(foe, self.dodge_origin)):
+                        attacks.append(foe)
                 continue
             if foe.aggro:
                 if close and not foe.cooldown and self._clear_strike(foe):
-                    foe.windup = .48 if foe.creature == WARDEN else .37
+                    if foe.creature == BELLKEEPER:
+                        foe.windup = .39 if foe.hp * 2 < foe.creature.health else .66
+                    else:
+                        foe.windup = .50 if foe.creature == WARDEN else .42
                     foe.yaw = atan2(dx, -dz)
                 elif not close:
                     self._foe_move(foe, dx, dz, dt)
@@ -390,6 +493,8 @@ class Wildlands:
              if "site:" + tag not in self.ledger and hypot(x + .5 - self.x, z + .5 - self.z) < 4),
             None,
         )
+        self.evading = self.dodge_time > 0
+        self.dodge_time = max(0, self.dodge_time - dt)
         self.update_aim()
         return attacks, discovery
 

@@ -40,7 +40,7 @@ At the **Tavern**, play **Mimic Match** to find six pairs in as few turns as pos
 
 ## The Ashwild
 
-Open **Ashwild** from the sidebar or Dashboard to enter the single-player voxel world. Terrain generates in chunks as you travel. Follow the emberstones to Cinderwatch Ruin or use the north map to find Glassroot Grove and the Broken Gate. Trees, exposed rock and underground veins provide materials for building, trade, and forge recipes.
+Open **Ashwild** from the sidebar or Dashboard to enter the single-player voxel world. Terrain generates in chunks as you travel. Follow the emberstones to Cinderwatch Ruin or use the north map to find Glassroot Grove, the Broken Gate, and the Silent Foundry. Trees, exposed rock and underground veins provide materials for building, trade, and forge recipes.
 
 | Control | Action |
 | --- | --- |
@@ -49,12 +49,21 @@ Open **Ashwild** from the sidebar or Dashboard to enter the single-player voxel 
 | Left click, F, E | Strike or mine, strike only, mine only |
 | Right click or B | Place the selected block |
 | Keys 1–3 or mouse wheel | Select wood, fieldstone, or packed earth |
-| Q, R | Hold to guard, drink a health potion |
+| Q, V, R | Hold to guard or tap near impact to parry, dodge, drink a health potion |
+| G, J | Light a nearby beacon, open the quest journal |
 | Esc, Ctrl+S | Release the mouse, save your expedition |
 
-The creatures signal before they attack. Fight with your equipped weapon and time your guard. Equipment stats affect both attack and defense. Discoveries and defeated creatures award XP and gold once. Recall to Ember Camp to rest. A defeat returns you to the camp with full health for up to 20 gold. Mining and building use the same pack as the forge. You can undo those edits until a fight or discovery changes your progress. The saved game includes your location, block edits, and one-time rewards. With `--2d`, the same expedition uses an overhead view and keyboard aiming.
+The creatures signal before they attack. Time Q around the **Parry now** prompt for a counterattack window, or dodge through the strike with V. Land three hits in a row for a staggering finisher. Holding the primary mouse button repeats strikes or mining strokes. Equipment stats affect attack and defense. Discoveries and defeated creatures award XP and gold once. Recall to Ember Camp to rest. A defeat returns you to the camp with full health for up to 20 gold. Mining and building use the same pack as the forge. You can undo those edits until a fight or discovery changes your progress. The saved game includes your location, block edits, and one-time rewards. With `--2d`, the same expedition uses an overhead view and keyboard aiming.
 
 [Ashwild screenshot](screenshots/12-ashwild.png) · [Combat screenshot](screenshots/ashwild-combat.png)
+
+## Field quests
+
+The journal contains sixteen quests, including ten field commissions. Start with **Beyond the Ember Gate**. Pin an accepted quest to show its next objective and compass direction in the Ashwild. The four-beacon chain ends at the Silent Foundry, where the Bellkeeper attacks faster after losing half its health. The **Bellkeeper Clasp** is the final quest reward.
+
+Mining, building, crafting, fighting, and lighting beacons count toward their corresponding objectives. You can make progress before accepting a quest. Building commissions count different locations. **Ready to claim** filters the journal to completed objectives. Press **J** to claim a reward from the field.
+
+[Field journal](screenshots/06-quests.png) · [Cinderwatch beacon](screenshots/ashwild-beacon.png)
 
 ## Design and complexity
 

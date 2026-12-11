@@ -42,6 +42,9 @@ class QuestSystem:
             queue.push(quest, quest.difficulty_priority)
         return queue.to_sorted_list()
 
+    def get(self, quest_id):
+        return self.quests.search(quest_id)
+
     def _require(self, quest_id):
         quest = self.quests.search(quest_id)
         if quest is None:
@@ -72,14 +75,15 @@ class QuestSystem:
             raise GameError("This quest is already active.")
         self.states.insert(quest_id, "InProgress")
 
-    def complete(self, quest_id, character, inventory, award_xp):
+    def complete(self, quest_id, character, inventory, award_xp, objectives=()):
         quest = self._require(quest_id)
         if self.status(quest_id) != "InProgress":
             raise GameError("Accept this quest before claiming its reward.")
         blockers = self.blockers(quest, character)
         missing = self.missing_items(quest, inventory)
-        if blockers or missing:
-            raise GameError(". ".join((*blockers, *(f"Missing {item}" for item in missing))) + ".")
+        pending = tuple(goal.label for goal in objectives if not goal.complete)
+        if blockers or missing or pending:
+            raise GameError(". ".join((*blockers, *(f"Missing {item}" for item in missing), *pending)) + ".")
         before = inventory.snapshot()
         try:
             for item, quantity in quest.requirements:

@@ -133,6 +133,7 @@ def test_defending_potions_and_respawn(game):
     foe = Enemy("sparring", MOSS, (25.5, 21.2), 25.5, 18, 21.2, hp=23, windup=.01)
     world.enemies[foe.key] = foe
     hp = game.character.current_health
+    world.guard = True  # The guard is already held, beyond the parry window.
     game.world_tick(.04, Input(guard=True))
     assert game.character.current_health == hp - 3
     game.world_drink()

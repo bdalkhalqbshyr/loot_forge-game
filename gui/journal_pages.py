@@ -1,7 +1,7 @@
 """The forge dashboard, quest journal, statistics and DSA lab."""
 
-from PySide6.QtCore import QThreadPool, Slot
-from PySide6.QtWidgets import QHBoxLayout
+from PySide6.QtCore import QThreadPool, Qt, Slot
+from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from gui.art import ForgeMural
 from gui.base_page import Page, quantity
@@ -32,7 +32,7 @@ class DashboardPage(Page):
         focus.addWidget(self.reward)
         focus.addLayout(row(
             button("Explore Ashwild", lambda: self.window.navigate("Ashwild"), primary=True),
-            button("Quest journal", lambda: self.window.navigate("Quests")),
+            button("Quest journal", self.open_dispatch),
         ))
         top.addWidget(quest, 4)
         self.layout.addLayout(top, 6)
@@ -65,9 +65,18 @@ class DashboardPage(Page):
         lower.addWidget(service, 1)
         self.layout.addLayout(lower, 4)
 
+    def open_dispatch(self):
+        self.window.navigate("Quests")
+        if self.dispatch_id is not None:
+            self.window.pages["Quests"].show_quest(self.dispatch_id)
+
     def refresh(self):
         self.welcome.setText(f"Adventurer {self.game.character.name}  ·  Level {self.game.character.level}")
-        quest = next((quest for quest in self.game.quest_journal() if not self.game.quest_progress(quest)[1]), None)
+        quest = self.game.active_quest()
+        if quest is None:
+            available = [entry for entry in self.game.quest_journal() if not self.game.quest_progress(entry)[1]]
+            quest = next((entry for entry in available if entry.objectives), available[0] if available else None)
+        self.dispatch_id = quest.quest_id if quest else None
         if quest:
             status, _, _ = self.game.quest_progress(quest)
             self.quest_status.setText(f"{quest.difficulty_name}  ·  {'Active' if status == 'InProgress' else 'Available'}")
@@ -94,10 +103,15 @@ class DashboardPage(Page):
 
 class QuestsPage(Page):
     def __init__(self, window):
-        super().__init__(window, "Quests", "The journal sorts higher priority numbers first. Complete prerequisites to unlock new work.")
+        super().__init__(window, "Quests", "Take a guild commission or follow the Ashwild’s four-beacon expedition.")
         content = QHBoxLayout()
         content.setSpacing(12)
         board, journal = card("Guild journal")
+        self.filter = combo((("All quests", "all"), ("Field quests", "field"), ("Deliveries", "supply"),
+                             ("In progress", "active"), ("Ready to claim", "ready")))
+        self.filter.setAccessibleName("Quest filter")
+        self.journal_count = label("", "micro")
+        journal.addLayout(row(self.filter, None, self.journal_count))
         self.entries = ItemList("Quest journal")
         journal.addWidget(self.entries, 1)
         content.addWidget(board, 4)
@@ -105,67 +119,115 @@ class QuestsPage(Page):
         self.name = label("", "title", True)
         self.meta = label("", "accent")
         self.description = label("", "muted", True)
-        self.objective = label("", "muted", True)
+        self.objectives, self.checklist = card("Objectives")
         self.reward = label("", "good", True)
         self.state = label("", "muted", True)
-        for widget in (self.name, self.meta, self.description, self.objective, self.reward, self.state):
+        for widget in (self.name, self.meta, self.description, self.objectives, self.reward, self.state):
             info.addWidget(widget)
         self.graph = DependencyView("Quest prerequisites")
         info.addWidget(self.graph, 1)
+        self.space = QWidget()
+        info.addWidget(self.space, 1)
         self.accept = button("Accept quest", self.accept_quest, primary=True)
         self.claim = button("Claim reward", self.complete_quest, primary=True)
-        info.addLayout(row(label("Prerequisite path", "micro"), None, self.accept, self.claim))
+        self.pin = button("Pin", self.toggle_pin, tip="Show this objective in the Ashwild.")
+        self.expedition = button("Enter Ashwild", lambda: self.window.navigate("Ashwild"))
+        info.addLayout(row(self.expedition, None, self.pin, self.accept, self.claim))
         content.addWidget(display, 6)
         self.layout.addLayout(content, 1)
         self.by_id = {}
         self.last_quest = None
         self.entries.currentItemChanged.connect(self.select_quest)
+        self.filter.currentIndexChanged.connect(self.refresh)
 
-    def refresh(self):
+    def refresh(self, *_):
         self.by_id = {quest.quest_id: quest for quest in self.game.quest_journal()}
         entries = []
+        completed = 0
+        mode = self.filter.currentData()
         for key, quest in self.by_id.items():
             status, blockers, _ = self.game.quest_progress(quest)
-            short = ("Completed" if status == "Completed" else "Locked" if blockers
-                     else "Active" if status == "InProgress" else "Available")
-            entries.append((key, f"{quest.name}   ·   {short}", None, quest.description))
-        self.entries.populate(entries, "No quests in the journal.")
+            goals = self.game.quest_objectives(quest)
+            finished = status == "Completed"
+            ready = status == "InProgress" and not blockers and all(goal.complete for goal in goals)
+            completed += finished
+            if (mode == "field" and not quest.objectives or mode == "supply" and quest.objectives
+                    or mode == "active" and status != "InProgress" or mode == "ready" and not ready):
+                continue
+            short = ("Completed" if finished else "Locked" if blockers else "Ready to claim" if ready
+                     else f"{sum(goal.complete for goal in goals)}/{len(goals)} done" if status == "InProgress"
+                     else "Available")
+            marker = "◆  " if self.game.quest_pinned(key) else ""
+            entries.append((key, f"{marker}{quest.name}   ·   {short}", None, quest.description))
+        self.journal_count.setText(f"{completed}/{len(self.by_id)} complete")
+        self.entries.populate(entries, "No quests in this view.")
         self.select_quest()
 
     def select_quest(self, *_):
         quest = self.by_id.get(self.entries.key)
         if quest is None:
-            self.accept.setEnabled(False)
-            self.claim.setEnabled(False)
+            self.name.setText("No matching quests")
+            for widget in (self.meta, self.description, self.reward, self.state):
+                widget.clear()
+            for widget in (self.accept, self.claim, self.pin, self.expedition, self.graph, self.objectives):
+                widget.hide()
+            self.last_quest = None
             return
-        state, blockers, missing = self.game.quest_progress(quest)
+        state, blockers, _ = self.game.quest_progress(quest)
+        goals = self.game.quest_objectives(quest)
         finished = state == "Completed"
         self.name.setText(quest.name)
         self.meta.setText(f"{quest.difficulty_name}  ·  Priority {quest.difficulty_priority}  ·  Level {quest.required_level}")
         self.description.setText(quest.description)
-        supplies = ", ".join(f"{count} × {item.name}" for item, count in quest.requirements)
-        self.objective.setText(f"Deliver {supplies}" if supplies else "No items to deliver.")
+        self.objectives.setVisible(bool(goals))
+        # Keep the card title when rebuilding the progress rows.
+        while self.checklist.count() > 1:
+            item = self.checklist.takeAt(1)
+            item.widget().deleteLater()
+        for goal in goals:
+            self.checklist.addWidget(label(
+                f"{'✓' if goal.complete else '○'}  {goal.label}     {goal.count}/{goal.amount}",
+                "good" if goal.complete else "muted", True))
+            bar = progress()
+            bar.setRange(0, goal.amount)
+            bar.setValue(goal.count)
+            self.checklist.addWidget(bar)
+        self.space.setVisible(not quest.prerequisites)
         rewards = [f"{quest.reward_gold} gold", f"{quest.reward_xp} XP"]
         rewards.extend(f"{reward.quantity} × {reward.item.name}" for reward in quest.rewards)
         self.reward.setText("Reward · " + "  ·  ".join(rewards))
+        ready = all(goal.complete for goal in goals)
         if blockers:
             text = "  ·  ".join(blockers)
         elif state == "InProgress":
-            text = "Still needed: " + ", ".join(missing) if missing else "Ready to claim."
+            text = "Ready to claim." if ready else "In progress"
         else:
             text = "Available to accept."
         self.state.setText(text)
         self.accept.setVisible(not finished and state != "InProgress")
         self.accept.setEnabled(not blockers)
         self.claim.setVisible(not finished and state == "InProgress")
-        self.claim.setEnabled(not blockers and not missing)
-        if self.last_quest != quest.quest_id:
-            self.last_quest = quest.quest_id
+        self.claim.setEnabled(not blockers and ready)
+        self.pin.setVisible(state == "InProgress")
+        self.pin.setText("Unpin" if self.game.quest_pinned(quest.quest_id) else "Pin")
+        self.expedition.setVisible(bool(quest.objectives))
+        self.graph.setVisible(bool(quest.prerequisites))
+        if self.last_quest != quest.quest_id and quest.prerequisites:
             prerequisites, links = self.game.quest_dependencies(quest)
             self.graph.configure(
                 ((node.quest_id, node.name, None, node.description) for node in prerequisites),
                 links, dependency_levels(quest.quest_id, links),
             )
+        self.last_quest = quest.quest_id
+
+    def show_quest(self, quest_id):
+        self.filter.setCurrentIndex(0)
+        for index in range(self.entries.count()):
+            entry = self.entries.item(index)
+            if entry.data(Qt.ItemDataRole.UserRole) == quest_id:
+                self.entries.setCurrentRow(index)
+                self.entries.scrollToItem(entry)
+                return
 
     def accept_quest(self):
         self.act(lambda: self.game.accept_quest(self.entries.key), "Quest accepted.")
@@ -173,6 +235,10 @@ class QuestsPage(Page):
     def complete_quest(self):
         self.act(lambda: self.game.complete_quest(self.entries.key),
                  lambda quest: f"Claimed {quest.reward_gold} gold and {quest.reward_xp} XP.")
+
+    def toggle_pin(self):
+        self.act(lambda: self.game.quest_pin(self.entries.key),
+                 lambda pinned: "Objective pinned to the Ashwild HUD." if pinned else "Objective unpinned.")
 
 
 class StatisticsPage(Page):

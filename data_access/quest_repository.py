@@ -1,11 +1,16 @@
 """Load quest definitions and save the character's quest journal."""
 
 from core.quests.quest import Quest
+from core.quests.quest_objective import QuestObjective
 from core.quests.quest_reward import QuestReward
 
 
 def definitions(connection, item_by_id):
-    dependencies, requirements, rewards = {}, {}, {}
+    dependencies, requirements, rewards, objectives = {}, {}, {}, {}
+    for row in connection.execute("SELECT * FROM QuestObjective ORDER BY QuestID, Position"):
+        objectives.setdefault(row["QuestID"], []).append(QuestObjective(
+            row["Kind"], row["Target"], row["Amount"], row["Label"], row["Landmark"],
+        ))
     for row in connection.execute("SELECT * FROM QuestDependency ORDER BY PrerequisiteID"):
         dependencies.setdefault(row["QuestID"], []).append(row["PrerequisiteID"])
     for row in connection.execute("SELECT * FROM QuestRequirement ORDER BY ItemID"):
@@ -18,7 +23,7 @@ def definitions(connection, item_by_id):
         Quest(row["QuestID"], row["Name"], row["Description"] or "", row["DifficultyName"],
               row["DefaultPriority"], row["RequiredLevel"], row["RewardXP"], row["RewardGold"],
               rewards.get(row["QuestID"]), dependencies.get(row["QuestID"], ()),
-              requirements.get(row["QuestID"], ()))
+              requirements.get(row["QuestID"], ()), objectives.get(row["QuestID"], ()))
         for row in connection.execute("""
             SELECT q.*, d.DifficultyName, d.DefaultPriority FROM Quest q
             JOIN QuestDifficulty d ON d.DifficultyID = q.DifficultyID ORDER BY q.QuestID

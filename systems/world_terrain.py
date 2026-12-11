@@ -44,7 +44,15 @@ LANDMARKS = (
     ("watchtower", "Cinderwatch Ruin", 1, -19),
     ("grove", "Glassroot Grove", -23, 9),
     ("arch", "The Broken Gate", 23, -6),
+    ("foundry", "The Silent Foundry", 0, -39),
 )
+
+BEACONS = {
+    "watchtower": ("Cinderwatch", 1, 5, -22),
+    "grove": ("Glassroot", -23, 5, 10),
+    "arch": ("Broken Gate", 23, 5, -5),
+    "foundry": ("Silent Foundry", 0, 5, -40),
+}
 
 SIDES = (
     ((1, 0, 0), ((1, 0, 1), (1, 0, 0), (1, 1, 0), (1, 1, 1)), .83),
@@ -153,6 +161,17 @@ def authored_blocks():
     for x in range(21, 26):
         add(x, 10 + (1 if x in (22, 23, 24) else 0), -6, Block.BRICKS)
     add(23, 12, -6, Block.EMBERSTONE)
+    for x, z in ((-3, -26), (-1, -31), (0, -35)):
+        add(x, ground(x, z) + 1, z, Block.EMBERSTONE)
+    for x in range(-3, 4):
+        for z in range(-42, -37):
+            if x in (-3, 3) or z == -42:
+                for y in range(5, 8 + (z == -42) * 2):
+                    add(x, y, z, Block.BRICKS)
+            if abs(x) <= 2:
+                add(x, 4, z, Block.BRICKS)
+    for _, x, y, z in BEACONS.values():
+        add(x, y, z, Block.EMBERSTONE)
     return layout
 
 

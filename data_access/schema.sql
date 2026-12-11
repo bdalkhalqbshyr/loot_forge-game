@@ -319,3 +319,25 @@ CREATE TABLE WorldLedger (
     Entry TEXT NOT NULL,
     PRIMARY KEY (CharacterID, Entry)
 );
+
+CREATE TABLE QuestObjective (
+    QuestID INTEGER NOT NULL REFERENCES Quest(QuestID) ON DELETE CASCADE,
+    Position INTEGER NOT NULL,
+    Kind TEXT NOT NULL CHECK (Kind IN ('discover', 'vanquish', 'hunt', 'mine', 'build', 'craft', 'light', 'parry', 'evade')),
+    Target TEXT NOT NULL,
+    Amount INTEGER NOT NULL CHECK (Amount > 0),
+    Label TEXT NOT NULL,
+    Landmark TEXT,
+    PRIMARY KEY (QuestID, Position)
+);
+CREATE TABLE WorldMetric (
+    CharacterID INTEGER NOT NULL REFERENCES Character(CharacterID) ON DELETE CASCADE,
+    Kind TEXT NOT NULL,
+    Target TEXT NOT NULL,
+    Count INTEGER NOT NULL CHECK (Count > 0),
+    PRIMARY KEY (CharacterID, Kind, Target)
+);
+CREATE TABLE ActiveQuestFocus (
+    CharacterID INTEGER PRIMARY KEY REFERENCES Character(CharacterID) ON DELETE CASCADE,
+    QuestID INTEGER NOT NULL REFERENCES Quest(QuestID) ON DELETE CASCADE
+);

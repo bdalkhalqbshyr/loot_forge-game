@@ -10,13 +10,14 @@ from tempfile import NamedTemporaryFile
 from algorithms.knapsack import Candidate, EXAMPLE, optimize
 from algorithms.performance import benchmark
 from algorithms.search_sort import binary_search, merge_sort
+from core.quests.quest_objective import ObjectiveProgress
 from data_access.connection import DATABASE_PATH
 from data_access.save_repository import SaveRepository
 from data_structures.hash_table import HashTable
 from systems.crafting_system import CraftingSystem
 from systems.equipment_system import EquipmentSystem
 from systems.errors import GameError
-from systems.expedition import CreatureView, ExpeditionView
+from systems.expedition import CreatureView, ExpeditionView, TrackedQuest
 from systems.inventory_system import InventorySystem
 from systems.item_service import ItemManager
 from systems.market_system import MarketSystem
@@ -24,8 +25,8 @@ from systems.quest_system import QuestSystem
 from systems.shop_system import ShopSystem
 from systems.tavern_system import GoblinShift, MimicMatch
 from systems.undo_redo import Action, UndoRedoSystem
-from systems.wildlands_system import Wildlands, WorldChanges
-from systems.world_terrain import BUILD_BLOCKS, DROPS, LANDMARKS, SPAWN, Block, biome
+from systems.wildlands_system import BELLKEEPER, Wildlands, WorldChanges
+from systems.world_terrain import BEACONS, BUILD_BLOCKS, DROPS, LANDMARKS, SPAWN, Block, biome
 
 DEFAULT_SAVE = DATABASE_PATH.parent.parent / "lootforge-save.db"
 
@@ -85,8 +86,8 @@ class GameManager:
         quests = QuestSystem(data["quests"], data["journal"])
         shop = ShopSystem(*data["shop"])
         market = MarketSystem(*data["market"])
-        position, edits, ledger = data["world"]
-        world = Wildlands(WorldChanges(edits, ledger), position)
+        position, edits, ledger, metrics, tracking = data["world"]
+        world = Wildlands(WorldChanges(edits, ledger, metrics), position)
         credits = HashTable()
         for identity, gold in data["credits"]:
             credits.insert(identity, gold)
@@ -94,6 +95,8 @@ class GameManager:
         self.inventory, self.equipment = inventory, equipment
         self.crafting, self.quests = crafting, quests
         self.shop, self.market, self._world = shop, market, world
+        self._quest_order = tuple(quests.ranked())
+        self._tracked_quest = self._saved_focus = tracking
         self._credits, self._revision = credits, data["revision"]
         self.history = UndoRedoSystem()
         self._sync_stats()
@@ -106,7 +109,8 @@ class GameManager:
 
     @property
     def dirty(self):
-        return self._world.checkpoint() != self._saved_position or self.snapshot() != self._saved_state
+        return (self._tracked_quest != self._saved_focus or self._world.checkpoint() != self._saved_position
+                or self.snapshot() != self._saved_state)
 
     @property
     def can_undo(self):
@@ -173,8 +177,9 @@ class GameManager:
     def save(self):
         state = self.snapshot()
         position = self._world.checkpoint()
-        self._revision = self._store.save(self.character, self.stats, state, self._revision, position)
-        self._saved_state, self._saved_position = state, position
+        self._revision = self._store.save(
+            self.character, self.stats, state, self._revision, position, self._tracked_quest)
+        self._saved_state, self._saved_position, self._saved_focus = state, position, self._tracked_quest
 
     def undo(self):
         return self.history.undo(self._restore)
@@ -249,7 +254,11 @@ class GameManager:
         return self._change("Withdraw offer", self.market.cancel_listing, self.character, self.inventory, listing_id)
 
     def craft(self, item_id, times=1):
-        return self._change("Craft item", self.crafting.craft, item_id, self.inventory, times)
+        def craft_batch():
+            made = self.crafting.craft(item_id, self.inventory, times)
+            self._world.record("craft", item_id, made)
+            return made
+        return self._change("Craft item", craft_batch)
 
     def accept_quest(self, quest_id):
         return self._change("Accept quest", self.quests.accept, quest_id, self.character)
@@ -259,7 +268,13 @@ class GameManager:
             if self.character.grant_xp(amount):
                 self.character.current_health = self.equipment.totals(self.character).total_health
 
-        return self._change("Claim quest reward", self.quests.complete, quest_id, self.character, self.inventory, award)
+        quest = self.quests.get(quest_id)
+        objectives = self.quest_objectives(quest, include_items=False) if quest else ()
+        claimed = self._change(
+            "Claim quest reward", self.quests.complete, quest_id, self.character, self.inventory, award, objectives)
+        if self._tracked_quest == quest_id:
+            self._tracked_quest = None
+        return claimed
 
     def optimize_pack(self, capacity, example=False):
         candidates = EXAMPLE if example else tuple(
@@ -342,7 +357,47 @@ class GameManager:
         return tuple((self.item(key), count) for key, count in self.crafting.raw_materials(item_id))
 
     def quest_journal(self):
-        return self.quests.ranked()
+        return self._quest_order
+
+    def quest_objectives(self, quest, include_items=True):
+        finished = self.quests.status(quest.quest_id) == "Completed"
+        goals = tuple(ObjectiveProgress(goal.label, goal.amount if finished else min(
+            goal.amount, self._world.objective_count(goal.kind, goal.target)),
+            goal.amount, goal.landmark) for goal in quest.objectives)
+        if not include_items:
+            return goals
+        return goals + tuple(ObjectiveProgress(
+            f"Deliver {item.name}", quantity if finished else min(quantity, self.inventory.get_item_quantity(item.item_id)),
+            quantity) for item, quantity in quest.requirements)
+
+    def quest_pin(self, quest_id):
+        if self.quests.status(quest_id) != "InProgress":
+            raise GameError("Accept this quest before pinning it.")
+        self._tracked_quest = None if self._tracked_quest == quest_id else quest_id
+        return self._tracked_quest is not None
+
+    def quest_pinned(self, quest_id):
+        return self._tracked_quest == quest_id
+
+    def active_quest(self):
+        if self._tracked_quest is not None and self.quests.status(self._tracked_quest) == "InProgress":
+            return self.quests.get(self._tracked_quest)
+        active = [quest for quest in self._quest_order if self.quests.status(quest.quest_id) == "InProgress"]
+        return next((quest for quest in active if quest.objectives), active[0] if active else None)
+
+    def _quest_tracker(self):
+        quest = self.active_quest()
+        if quest is None:
+            return None
+        goals = self.quest_objectives(quest)
+        remaining = next((objective for objective in goals if not objective.complete), None)
+        if remaining is None:
+            return TrackedQuest(quest.name, "Ready to claim · J", "", None, True)
+        location = None
+        if remaining.landmark:
+            _, _, x, z = next(entry for entry in LANDMARKS if entry[0] == remaining.landmark)
+            location = x, z
+        return TrackedQuest(quest.name, remaining.label, f"{remaining.count}/{remaining.amount}", location, False)
 
     def quest_progress(self, quest):
         return (self.quests.status(quest.quest_id), self.quests.blockers(quest, self.character),
@@ -405,17 +460,21 @@ class GameManager:
         target = world.aim.enemy
         block = world.aim.block
         foes = tuple(
-            CreatureView(foe.key, foe.creature.family, (foe.x, foe.y, foe.z, foe.yaw), foe.flash > 0, foe.windup > 0)
+            CreatureView(foe.key, foe.creature.family, (foe.x, foe.y, foe.z, foe.yaw), foe.flash > 0 or foe.stunned > 0, foe.windup > 0)
             for foe in world.enemies.values() if hypot(foe.x - world.x, foe.z - world.z) < 24
         )
         markers = tuple((name, x, z, "site:" + tag in world.ledger) for tag, name, x, z in LANDMARKS)
+        nearby = world.nearby_beacon()
+        beacons = tuple((x, y, z, "beacon:" + key in world.ledger) for key, (_, x, y, z) in BEACONS.items())
         return ExpeditionView(
             world.checkpoint(), world.zone, block.material.name.title() if block else "",
-            (target.creature.name, target.hp, target.creature.health, bool(target.windup > 0)) if target else (),
+            (target.creature.name, target.hp, target.creature.health, target.windup, target.stunned > 0)
+            if target else (),
             self.character.current_health, self.stats.total_health, world.stamina, world.guard, world.swing,
             world.damage_flash, world.message, foes, world.selected,
             sum(key.startswith("site:") for key in world.ledger), markers,
-            block.block if block else None,
+            block.block if block else None, world.combo, world.evading, world.parry_window > 0,
+            self._quest_tracker(), beacons, f"G · Light {nearby[1]} beacon" if nearby and not nearby[2] else "",
         )
 
     def world_materials(self):
@@ -447,6 +506,12 @@ class GameManager:
 
     def world_note(self, message):
         self._world.note(message)
+
+    def world_dodge(self, forward=0, across=0):
+        self._world.dodge(forward, across)
+
+    def world_light(self):
+        self._change("Light beacon", self._world.light_beacon)
 
     def world_recall(self):
         self._world.recall()
@@ -480,7 +545,10 @@ class GameManager:
         def mine():
             if not self.inventory.add_item(item):
                 raise GameError("Your pack is full. The block stays in place.")
-            return world.terrain.set_block(cell, Block.AIR)
+            if not world.terrain.set_block(cell, Block.AIR):
+                return False
+            world.record("mine", item.item_id)
+            return True
 
         self._change(f"Mine {item.name}", mine)
         world.swing = .22
@@ -495,7 +563,11 @@ class GameManager:
         def place():
             if not self.inventory.remove_item_by_id(item.item_id):
                 raise GameError(f"You need {item.name} in your pack.")
-            return world.terrain.set_block(cell, material)
+            if not world.terrain.set_block(cell, material):
+                return False
+            if world.remember("build:" + "/".join(map(str, cell))):
+                world.record("build")
+            return True
 
         self._change(f"Place {item.name}", place)
         world.swing = .19
@@ -518,7 +590,8 @@ class GameManager:
         if foe is None:
             world.note("Step closer and center the reticle on a creature.")
         elif foe.hp > 0:
-            world.note(f"{'Critical hit' if critical else 'Hit'} · {damage} damage to {foe.creature.name}.")
+            kind = "Finisher" if world.combo == 3 else "Critical hit" if critical else f"Hit {world.combo}"
+            world.note(f"{kind} · {damage} damage to {foe.creature.name}.")
         else:
             creature = foe.creature
             levels = self._expedition_award(creature.gold, creature.xp)
@@ -534,13 +607,33 @@ class GameManager:
     def world_tick(self, dt, control):
         world = self._world
         attacks, discovery = world.tick(dt, control, self.stats.speed)
-        for creature in attacks:
-            damage = max(1, creature.damage - self.stats.total_defense // 4)
+        for foe in attacks:
+            creature = foe.creature
+            if world.evading:
+                if not world.dodge_credited:
+                    world.record("evade")
+                    world.dodge_credited = True
+                    self.history = UndoRedoSystem()
+                world.note("Evaded the strike.")
+                continue
+            if world.parry_window > 0:
+                world.parry_window = 0
+                foe.stunned = .95 if creature == BELLKEEPER else 1.18
+                foe.flash = .24
+                world.stamina = min(100, world.stamina + 18)
+                world.record("parry")
+                self.history = UndoRedoSystem()
+                world.note(f"Parried {creature.name} · counterattack now.")
+                continue
+            damage = max(1, creature.damage + (4 if creature == BELLKEEPER and foe.hp * 2 < creature.health else 0)
+                         - self.stats.total_defense // 4)
             if world.guard:
                 shield = self.equipment.get("Shield")
                 damage = max(1, damage // (4 if shield else 2))
             self.character.current_health = max(0, self.character.current_health - damage)
             world.damage_flash = .4
+            if not world.guard:
+                world.combo = world.combo_time = 0
             world.note(f"{'Blocked part of the hit' if world.guard else creature.name + ' hit you'} · {damage} damage.")
             self.history = UndoRedoSystem()
             if self.character.current_health == 0:

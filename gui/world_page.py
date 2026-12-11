@@ -36,6 +36,11 @@ class WorldViewport(QWidget):
         self.map_key = None
         self.tiles = ()
         self.pending = set()
+        self.primary_held = False
+        self.primary_time = 0.
+        self.beacon_render = None
+        self.bob_phase = self.bob_amount = 0.
+        self.last_pos = None
         self.fallback = SoftwareWorld(self)
         self.hud = ExpeditionHUD(self)
         self.setMinimumHeight(340)
@@ -102,6 +107,7 @@ class WorldViewport(QWidget):
 
     def free_mouse(self):
         self.keys.clear()
+        self.primary_held = False
         if self.captured:
             canvas = self.quick if self.active_3d else self.fallback
             if QWidget.mouseGrabber() is canvas:
@@ -135,7 +141,14 @@ class WorldViewport(QWidget):
                 self.game.world_select(key - KEY.Key_1)
                 self.page.render()
                 return True
-            action = {KEY.Key_F: self.game.world_strike, KEY.Key_E: self.game.world_mine,
+            if key == KEY.Key_J:
+                self.page.window.navigate("Quests")
+                return True
+            if key == KEY.Key_V:
+                forward, across = self.direction_keys()
+                self.page.command(lambda: self.game.world_dodge(forward, across))
+                return True
+            action = {KEY.Key_G: self.game.world_light, KEY.Key_F: self.game.world_strike, KEY.Key_E: self.game.world_mine,
                       KEY.Key_R: self.game.world_drink, KEY.Key_B: self.game.world_place}.get(key)
             if action:
                 self.page.command(action)
@@ -150,11 +163,16 @@ class WorldViewport(QWidget):
                 if not self.captured and self.active_3d:
                     self._capture(obj)
                 else:
+                    self.primary_held = True
+                    self.primary_time = .49
                     self.page.command(self.game.world_primary)
                 return True
             if event.button() == Qt.MouseButton.RightButton:
                 self.page.command(self.game.world_place)
                 return True
+        elif kind == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
+            self.primary_held = False
+            return True
         elif kind == QEvent.Type.MouseMove and self.captured:
             center = obj.rect().center()
             delta = event.position() - QPointF(center)
@@ -173,6 +191,17 @@ class WorldViewport(QWidget):
             self.free_mouse()
         return super().eventFilter(obj, event)
 
+    def direction_keys(self):
+        held = self.keys
+        return int(KEY.Key_W in held) - int(KEY.Key_S in held), int(KEY.Key_D in held) - int(KEY.Key_A in held)
+
+    def repeat_primary(self, dt):
+        if self.primary_held:
+            self.primary_time -= dt
+            if self.primary_time <= 0:
+                self.primary_time = .49
+                self.page.command(self.game.world_primary)
+
     def inputs(self, dt):
         if self.system_cursor:
             # Some native Qt surfaces coalesce mouse moves while a widget owns the cursor.
@@ -186,9 +215,8 @@ class WorldViewport(QWidget):
         pitch = (int(KEY.Key_Up in held) - int(KEY.Key_Down in held)) * dt * 1.5
         if yaw or pitch:
             self.game.world_look(yaw, pitch)
-        return Input(int(KEY.Key_W in held) - int(KEY.Key_S in held),
-                     int(KEY.Key_D in held) - int(KEY.Key_A in held),
-                     KEY.Key_Shift in held, KEY.Key_Space in held, KEY.Key_Q in held)
+        forward, across = self.direction_keys()
+        return Input(forward, across, KEY.Key_Shift in held, KEY.Key_Space in held, KEY.Key_Q in held)
 
     def _stream(self, x, z, changed, replace):
         from gui.voxel_mesh import terrain_geometry
@@ -218,7 +246,21 @@ class WorldViewport(QWidget):
         if self.active_3d:
             self._stream(x, z, changed, replace)
             root = self.quick.rootObject()
-            root.setProperty("player", QVector3D(x * 100, (y + 1.57) * 100, z * 100))
+            walked = hypot(x - self.last_pos[0], z - self.last_pos[1]) if self.last_pos else 0.
+            self.last_pos = (x, z)
+            self.bob_phase = (self.bob_phase + min(walked, .55) * 6.) % (2 * pi)
+            amount = min(1, walked * 13)
+            self.bob_amount += (amount - self.bob_amount) * .29
+            bounce = 0. if self.page.window.reduced_motion else self.bob_amount * sin(self.bob_phase)
+            root.setProperty("player", QVector3D(x * 100, (y + 1.57) * 100 + bounce * 2.4, z * 100))
+            root.setProperty("sway", bounce)
+            root.setProperty("combo", data.combo)
+            root.setProperty("sidestep", data.dodging and not self.page.window.reduced_motion)
+            if data.beacons != self.beacon_render:
+                self.beacon_render = data.beacons
+                root.setProperty("beaconSignals", [
+                    {"x": x * 100 + 50, "y": (y + 1) * 100, "z": z * 100 + 50, "lit": lit}
+                    for x, y, z, lit in data.beacons])
             root.setProperty("heading", degrees(yaw))
             root.setProperty("pitch", degrees(pitch))
             root.setProperty("swing", data.swing)
@@ -267,9 +309,14 @@ class SoftwareWorld(QWidget):
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(QColor(GOLD), 2))
             p.drawRect(QRectF(top.x(), top.y(), size - 1, size - 1))
+        for xx, _, zz, lit in self.frame.beacons:
+            point = at(xx + .5, zz + .5)
+            p.setBrush(QColor("#ffca5e" if lit else "#826758"))
+            p.setPen(QPen(QColor("#684c47"), 1))
+            p.drawEllipse(point, 6, 6)
         for foe in self.frame.foes:
             pos = at(foe.pose[0], foe.pose[2])
-            fill = "#d96653" if foe.winding_up else {"moss": "#a8c96d", "cinder": "#d58b6c", "warden": "#9cacc4"}[foe.kind]
+            fill = "#d96653" if foe.winding_up else {"moss": "#a8c96d", "cinder": "#d58b6c", "warden": "#9cacc4", "bellkeeper": "#c98ca4"}[foe.kind]
             p.setBrush(QColor(fill))
             p.setPen(QPen(QColor("#2e2834"), 2))
             p.drawRoundedRect(QRectF(pos.x() - 9, pos.y() - 9, 18, 18), 4, 4)
@@ -323,6 +370,10 @@ class ExpeditionHUD(QWidget):
             dx, dz = xx - corner_x, zz - corner_z
             if 0 <= dx < 19 and 0 <= dz < 19:
                 p.fillRect(QRectF(panel.x() + 8 + dx * span, panel.y() + 24 + dz * span, span, span), QColor(MUTED if visited else GOLD))
+        for xx, _, zz, lit in frame.beacons:
+            dx, dz = xx - corner_x, zz - corner_z
+            if lit and 0 <= dx < 19 and 0 <= dz < 19:
+                p.fillRect(QRectF(panel.x() + 8 + dx * span, panel.y() + 24 + dz * span, span, span), QColor("#ffce7f"))
         for foe in frame.foes:
             dx, dz = foe.pose[0] - corner_x, foe.pose[2] - corner_z
             if 0 <= dx < 19 and 0 <= dz < 19:
@@ -349,6 +400,10 @@ class ExpeditionHUD(QWidget):
         self._text(p, 26, 35, frame.zone, TEXT, 18, True)
         self._text(p, 26, 54, f"{floor(x):+d}, {floor(z):+d}   ·   {frame.explored}/{len(frame.markers)} landmarks", GOLD, 12)
         unfound = [entry for entry in frame.markers if not entry[3]]
+        if frame.quest and frame.quest.location:
+            xx, zz = frame.quest.location
+            goal = next((entry[0] for entry in frame.markers if entry[1:3] == (xx, zz)), "Objective")
+            unfound = [(goal, xx, zz, False)]
         if unfound:
             name, xx, zz, _ = unfound[0] if frame.explored == 0 else min(
                 unfound, key=lambda entry: hypot(x - entry[1], z - entry[2])
@@ -359,6 +414,18 @@ class ExpeditionHUD(QWidget):
             self._text(p, 26, 73, f"{turn}  {name} · {distance} m", MUTED, 12)
         else:
             self._text(p, 26, 73, "All guild landmarks discovered", GOLD, 12)
+        if frame.quest:
+            task = frame.quest
+            banner = QRectF(13, 98, 242, 76)
+            self._plate(p, banner)
+            self._text(p, 25, 116, "TRACKED QUEST", GOLD, 10, True)
+            self._text(p, 25, 136, task.title, TEXT, 13, True)
+            p.setFont(font(11))
+            p.setPen(QColor("#b5d1a3" if task.ready else MUTED))
+            p.drawText(banner.adjusted(12, 43, -9, -4), Qt.TextFlag.TextWordWrap,
+                       f"{task.objective}  {task.progress}".strip())
+        elif w > 660:
+            self._text(p, 24, 111, "J · Quest journal", TEXT, 12, True)
         map_panel = QRectF(w - 143, 13, 130, 146)
         self._plate(p, map_panel)
         self._text(p, w - 133, 30, "NORTH MAP", GOLD, 10, True)
@@ -367,16 +434,17 @@ class ExpeditionHUD(QWidget):
         center_x, center_y = w / 2, h / 2
         if self.viewport.active_3d:
             p.setPen(QPen(QColor("#223138"), 4))
-            for width, color in ((4, QColor("#223138")), (1.7, QColor("#ffd186" if frame.target else "#fff1cb"))):
+            for width, color in ((4, QColor("#223138")), (1.7, QColor("#9ae4d0" if frame.parry else "#ffd186" if frame.target else "#fff1cb"))):
                 p.setPen(QPen(color, width))
                 for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                     p.drawLine(QPointF(center_x + dx * 4, center_y + dy * 4),
                                QPointF(center_x + dx * 10, center_y + dy * 10))
         if frame.target:
-            name, hp, maximum, windup = frame.target
+            name, hp, maximum, windup, stagger = frame.target
             plate = QRectF(center_x - 100, center_y - 79, 200, 48)
             self._plate(p, plate)
-            self._text(p, plate.x() + 12, plate.y() + 19, f"{name}" + ("  ·  GET READY" if windup else ""), GOLD, 13, True)
+            warning = "  ·  PARRY NOW" if 0 < windup <= .20 else "  ·  WIND-UP" if windup else "  ·  OPEN" if stagger else ""
+            self._text(p, plate.x() + 12, plate.y() + 19, name + warning, GOLD, 13, True)
             self._bar(p, plate.x() + 12, plate.y() + 30, 176, 6, hp / maximum, "#e27762")
         elif frame.aim_name:
             self._plate(p, QRectF(center_x - 54, center_y + 21, 108, 26))
@@ -384,12 +452,20 @@ class ExpeditionHUD(QWidget):
             p.setPen(QColor(TEXT))
             p.drawText(QRectF(center_x - 52, center_y + 22, 104, 23), Qt.AlignmentFlag.AlignCenter, frame.aim_name)
 
+        if frame.interaction:
+            interaction = QRectF(center_x - 113, center_y + 54, 226, 30)
+            self._plate(p, interaction)
+            p.setPen(QColor(GOLD))
+            p.setFont(font(12, True))
+            p.drawText(interaction, Qt.AlignmentFlag.AlignCenter, frame.interaction)
         vitals = QRectF(13, h - 81, 215, 68)
         self._plate(p, vitals)
         self._text(p, 24, h - 60, f"Health {frame.health}/{frame.max_health}", "#ffd1b0", 12, True)
         self._bar(p, 24, h - 54, 192, 7, frame.health / frame.max_health, "#e18165")
-        self._text(p, 24, h - 32, f"{'Guarding' if frame.guard else 'Stamina'} {int(frame.stamina)}", GOLD, 11)
+        self._text(p, 24, h - 32, f"{'Parry window' if frame.parry else 'Guarding' if frame.guard else 'Stamina'} {int(frame.stamina)}", GOLD, 11)
         self._bar(p, 24, h - 26, 192, 5, frame.stamina / 100, "#d6b775")
+        if frame.combo:
+            self._text(p, w - 142, h - 100, "FINISHER" if frame.combo == 3 else f"COMBO ×{frame.combo}", GOLD, 14, True)
         size = 90
         start = center_x - size * len(self.materials) / 2
         for index, (item, count) in enumerate(self.materials):
@@ -425,6 +501,7 @@ class AshwildPage(Page):
         self.layout.addWidget(self.viewport, 1)
         self.layout.addLayout(row(
             button("Controls", self.help, tip="Read movement, building, and combat controls."),
+            button("Journal", lambda: window.navigate("Quests"), tip="Open the quest journal (J)."),
             button("Rest", lambda: self.command(self.game.world_rest), tip="Recover health at Ember Camp."),
             None,
             button("Recall to camp", lambda: self.command(self.game.world_recall), tip="Return to the guild's safe camp."),
@@ -454,6 +531,7 @@ class AshwildPage(Page):
         focused = self.focusWidget()
         if not self.window.busy and self.window.isActiveWindow() and focused and self.viewport.isAncestorOf(focused):
             self.game.world_tick(elapsed, self.viewport.inputs(elapsed))
+            self.viewport.repeat_primary(elapsed)
         self.render()
         self.frames += 1
         if self.frames % 10 == 0 and not self.window.busy:
@@ -484,7 +562,8 @@ class AshwildPage(Page):
                                 "Click and move the mouse to look, or use arrow keys. Esc releases the mouse.\n\n"
                                 "Left click · Strike or mine   F · Strike   E · Mine\n"
                                 "Right click or B · Build   1–3 or mouse wheel · Select block\n"
-                                "Hold Q to guard. Drink a health potion with R.\n\n"
+                                "Hold Q to guard. Tap Q just before a hit to parry. V dodges. R drinks a potion.\n"
+                                "Chain three hits for a finisher. G lights nearby beacons. J opens quests.\n\n"
                                 "Equip a weapon and shield before leaving camp. Gold and XP come from discoveries "
                                 "and defeated creatures. Ctrl+S saves your position and builds.")
         self.viewport.focus_play()

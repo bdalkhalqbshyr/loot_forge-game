@@ -233,3 +233,20 @@ def test_ashwild_controls_work_on_the_2d_view(window, app):
     assert window.game.world_view().selected == 1
     window.navigate("Inventory")
     assert not page.timer.isActive()
+
+
+def test_field_journal_tracks_in_ashwild_and_j_returns_to_the_journal(window, app):
+    window.navigate("Quests")
+    journal = window.pages["Quests"]
+    journal.filter.setCurrentIndex(journal.filter.findData("field"))
+    assert journal.entries.key == 7
+    QTest.mouseClick(journal.accept, Qt.MouseButton.LeftButton)
+    assert journal.pin.isEnabled() and not journal.claim.isEnabled()
+    QTest.mouseClick(journal.pin, Qt.MouseButton.LeftButton)
+    assert journal.pin.text() == "Unpin"
+    QTest.mouseClick(journal.expedition, Qt.MouseButton.LeftButton)
+    app.processEvents()
+    page = window.pages["Ashwild"]
+    assert page.viewport.hud.frame.quest.title == "Beyond the Ember Gate"
+    QTest.keyClick(page.viewport.fallback, Qt.Key.Key_J)
+    assert window.current_page == "Quests"
