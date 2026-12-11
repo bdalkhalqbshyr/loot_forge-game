@@ -1,5 +1,6 @@
 """Ashwild desktop page, first-person input, and renderer-independent HUD."""
 
+from dataclasses import replace as with_changes
 from math import atan2, cos, degrees, floor, hypot, pi, sin
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from gui.art import icon
 from gui.base_page import Page
 from gui.components import button, row
 from gui.theme import EMBER, GOLD, MUTED, TEXT, font
+from gui.village_dialogue import VillagerDialog
 from gui.world_colors import BLOCK_COLORS
 from systems.errors import GameError
 from systems.wildlands_system import Input
@@ -30,7 +32,7 @@ class WorldViewport(QWidget):
         self.captured = False
         self.system_cursor = False
         self.quick = None
-        self.chunks = self.creatures = None
+        self.chunks = self.creatures = self.residents = None
         self.messages = []
         self.world_id = None
         self.map_key = None
@@ -58,17 +60,19 @@ class WorldViewport(QWidget):
     def _load_3d(self):
         try:
             from PySide6.QtQuickWidgets import QQuickWidget
-            from gui.voxel_mesh import Chunks, Creatures
+            from gui.voxel_mesh import Chunks, Creatures, Residents
         except ImportError as error:
             self.messages.append(str(error))
             return
         self.chunks = Chunks(self)
         self.creatures = Creatures(self)
+        self.residents = Residents(self)
         self.quick = QQuickWidget(self)
         self.quick.setClearColor(QColor("#9ac9d0"))
         self.quick.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
         self.quick.rootContext().setContextProperty("voxelChunks", self.chunks)
         self.quick.rootContext().setContextProperty("worldCreatures", self.creatures)
+        self.quick.rootContext().setContextProperty("worldResidents", self.residents)
         self.quick.statusChanged.connect(self._status)
         self.quick.sceneGraphError.connect(self._error)
         self._prepare_input(self.quick)
@@ -140,6 +144,9 @@ class WorldViewport(QWidget):
             if key in (KEY.Key_1, KEY.Key_2, KEY.Key_3):
                 self.game.world_select(key - KEY.Key_1)
                 self.page.render()
+                return True
+            if key == KEY.Key_T:
+                self.page.talk()
                 return True
             if key == KEY.Key_J:
                 self.page.window.navigate("Quests")
@@ -263,14 +270,24 @@ class WorldViewport(QWidget):
                     for x, y, z, lit in data.beacons])
             root.setProperty("heading", degrees(yaw))
             root.setProperty("pitch", degrees(pitch))
+            root.setProperty("daylight", data.daylight)
+            root.setProperty("peaceful", data.peaceful)
             root.setProperty("swing", data.swing)
             root.setProperty("guard", data.guard)
             root.setProperty("carrying", weapon is not None)
             root.setProperty("bladeColor", QColor("#a77e58" if weapon and "wooden" in weapon.name.casefold() else "#aaa9a6"))
-            root.setProperty("showTarget", data.selected_block is not None and not data.target)
+            root.setProperty("showTarget", data.selected_block is not None and not data.target and not data.nearby_resident)
             if data.selected_block is not None:
                 root.setProperty("target", QVector3D(*((coordinate + .5) * 100 for coordinate in data.selected_block)))
             self.creatures.show(data.foes)
+            visible = data.residents
+            if self.page.conversation is not None:
+                key = self.page.conversation.profile.key
+                visible = tuple(
+                    with_changes(person, pose=(*person.pose[:3], atan2(x - person.pose[0], person.pose[2] - z)),
+                                 stride=0.) if person.key == key else person for person in visible
+                )
+            self.residents.show(visible)
         else:
             self.fallback.frame = data
             self.fallback.update()
@@ -320,6 +337,11 @@ class SoftwareWorld(QWidget):
             p.setBrush(QColor(fill))
             p.setPen(QPen(QColor("#2e2834"), 2))
             p.drawRoundedRect(QRectF(pos.x() - 9, pos.y() - 9, 18, 18), 4, 4)
+        for person in self.frame.residents:
+            pos = at(person.pose[0], person.pose[2])
+            p.setBrush(QColor(person.coat))
+            p.setPen(QPen(QColor("#f0d6a2"), 1.5))
+            p.drawEllipse(pos, 7, 7)
         p.setPen(QPen(QColor("#ffdf98"), 2))
         p.drawLine(QPointF(cx, cy), at(x + sin(yaw) * 3, z - cos(yaw) * 3))
         heading = QPointF(sin(yaw), -cos(yaw))
@@ -370,6 +392,15 @@ class ExpeditionHUD(QWidget):
             dx, dz = xx - corner_x, zz - corner_z
             if 0 <= dx < 19 and 0 <= dz < 19:
                 p.fillRect(QRectF(panel.x() + 8 + dx * span, panel.y() + 24 + dz * span, span, span), QColor(MUTED if visited else GOLD))
+        for _, xx, zz, color, _ in frame.villages:
+            dx, dz = xx - corner_x, zz - corner_z
+            if 0 <= dx < 19 and 0 <= dz < 19:
+                size = span * 1.3
+                p.fillRect(QRectF(panel.x() + 8 + dx * span, panel.y() + 24 + dz * span, size, size), QColor(color))
+        for npc in frame.residents:
+            dx, dz = npc.pose[0] - corner_x, npc.pose[2] - corner_z
+            if 0 <= dx < 19 and 0 <= dz < 19:
+                p.fillRect(QRectF(panel.x() + 8 + dx * span, panel.y() + 24 + dz * span, 3, 3), QColor("#ffe1a6"))
         for xx, _, zz, lit in frame.beacons:
             dx, dz = xx - corner_x, zz - corner_z
             if lit and 0 <= dx < 19 and 0 <= dz < 19:
@@ -400,6 +431,9 @@ class ExpeditionHUD(QWidget):
         self._text(p, 26, 35, frame.zone, TEXT, 18, True)
         self._text(p, 26, 54, f"{floor(x):+d}, {floor(z):+d}   ·   {frame.explored}/{len(frame.markers)} landmarks", GOLD, 12)
         unfound = [entry for entry in frame.markers if not entry[3]]
+        closest_villages = [(name, xx, zz, discovered) for name, xx, zz, _, discovered in frame.villages if not discovered]
+        if closest_villages and frame.quest is None and frame.explored == 0:
+            unfound = [min(closest_villages, key=lambda entry: hypot(x - entry[1], z - entry[2]))]
         if frame.quest and frame.quest.location:
             xx, zz = frame.quest.location
             goal = next((entry[0] for entry in frame.markers if entry[1:3] == (xx, zz)), "Objective")
@@ -446,18 +480,19 @@ class ExpeditionHUD(QWidget):
             warning = "  ·  PARRY NOW" if 0 < windup <= .20 else "  ·  WIND-UP" if windup else "  ·  OPEN" if stagger else ""
             self._text(p, plate.x() + 12, plate.y() + 19, name + warning, GOLD, 13, True)
             self._bar(p, plate.x() + 12, plate.y() + 30, 176, 6, hp / maximum, "#e27762")
-        elif frame.aim_name:
+        elif frame.aim_name and not frame.nearby_resident:
             self._plate(p, QRectF(center_x - 54, center_y + 21, 108, 26))
             p.setFont(font(12, True))
             p.setPen(QColor(TEXT))
             p.drawText(QRectF(center_x - 52, center_y + 22, 104, 23), Qt.AlignmentFlag.AlignCenter, frame.aim_name)
 
-        if frame.interaction:
-            interaction = QRectF(center_x - 113, center_y + 54, 226, 30)
+        prompt = frame.nearby_resident or frame.interaction
+        if prompt:
+            interaction = QRectF(center_x - 120, center_y + 54, 240, 30)
             self._plate(p, interaction)
             p.setPen(QColor(GOLD))
             p.setFont(font(12, True))
-            p.drawText(interaction, Qt.AlignmentFlag.AlignCenter, frame.interaction)
+            p.drawText(interaction, Qt.AlignmentFlag.AlignCenter, prompt)
         vitals = QRectF(13, h - 81, 215, 68)
         self._plate(p, vitals)
         self._text(p, 24, h - 60, f"Health {frame.health}/{frame.max_health}", "#ffd1b0", 12, True)
@@ -497,12 +532,15 @@ class ExpeditionHUD(QWidget):
 class AshwildPage(Page):
     def __init__(self, window):
         super().__init__(window, "The Ashwild", "Explore, mine, build, and fight beyond the guild's ember gate.")
+        self.conversation = None
         self.viewport = WorldViewport(self, window.force_fallback)
         self.layout.addWidget(self.viewport, 1)
+        self.talk_button = button("Talk", self.talk, tip="Talk to a nearby resident (T).")
         self.layout.addLayout(row(
+            self.talk_button,
             button("Controls", self.help, tip="Read movement, building, and combat controls."),
             button("Journal", lambda: window.navigate("Quests"), tip="Open the quest journal (J)."),
-            button("Rest", lambda: self.command(self.game.world_rest), tip="Recover health at Ember Camp."),
+            button("Rest", lambda: self.command(self.game.world_rest), tip="Recover health at camp or in a village."),
             None,
             button("Recall to camp", lambda: self.command(self.game.world_recall), tip="Return to the guild's safe camp."),
         ))
@@ -529,7 +567,7 @@ class AshwildPage(Page):
     def step(self):
         elapsed = self.clock.restart() / 1000
         focused = self.focusWidget()
-        if not self.window.busy and self.window.isActiveWindow() and focused and self.viewport.isAncestorOf(focused):
+        if self.conversation is None and not self.window.busy and self.window.isActiveWindow() and focused and self.viewport.isAncestorOf(focused):
             self.game.world_tick(elapsed, self.viewport.inputs(elapsed))
             self.viewport.repeat_primary(elapsed)
         self.render()
@@ -540,6 +578,7 @@ class AshwildPage(Page):
     def render(self):
         view = self.game.world_view()
         self.viewport.draw_view(view, self.game.world_materials(), self.game.loadout().get("Weapon"))
+        self.talk_button.setEnabled(bool(view.nearby_resident) and self.conversation is None)
 
     def refresh(self):
         self.render()
@@ -555,6 +594,26 @@ class AshwildPage(Page):
         self.window.refresh_header()
         self.viewport.focus_play()
 
+    def talk(self):
+        if self.conversation is not None or self.window.busy:
+            return
+        self.viewport.free_mouse()
+        try:
+            profile = self.game.world_talk()
+        except GameError as error:
+            self.game.world_note(str(error))
+            self.render()
+            return
+        self.conversation = VillagerDialog(self, profile)
+        self.conversation.finished.connect(self._after_conversation)
+        self.conversation.open()
+        self.render()
+
+    def _after_conversation(self, _):
+        self.conversation = None
+        self.render()
+        QTimer.singleShot(0, self._focus_if_visible)
+
     def help(self):
         self.viewport.free_mouse()
         QMessageBox.information(self, "Ashwild controls",
@@ -563,6 +622,7 @@ class AshwildPage(Page):
                                 "Left click · Strike or mine   F · Strike   E · Mine\n"
                                 "Right click or B · Build   1–3 or mouse wheel · Select block\n"
                                 "Hold Q to guard. Tap Q just before a hit to parry. V dodges. R drinks a potion.\n"
+                                "T talks to a nearby resident and opens their shop or commissions.\n"
                                 "Chain three hits for a finisher. G lights nearby beacons. J opens quests.\n\n"
                                 "Equip a weapon and shield before leaving camp. Gold and XP come from discoveries "
                                 "and defeated creatures. Ctrl+S saves your position and builds.")

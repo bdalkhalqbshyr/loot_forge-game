@@ -8,7 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 from PySide6.QtCore import QMimeData, QSettings, Qt, QTimer
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialog
+from PySide6.QtWidgets import QApplication, QDialog, QPushButton
 
 from gui.window import MainWindow
 from systems.game_manager import GameManager
@@ -250,3 +250,29 @@ def test_field_journal_tracks_in_ashwild_and_j_returns_to_the_journal(window, ap
     assert page.viewport.hud.frame.quest.title == "Beyond the Ember Gate"
     QTest.keyClick(page.viewport.fallback, Qt.Key.Key_J)
     assert window.current_page == "Quests"
+
+
+def test_village_dialogue_has_topics_trade_and_quest_actions(window, app):
+    game = window.game
+    world = game._world
+    world.x, world.y, world.z = -15.9, 5., 5.5
+    window.navigate("Ashwild")
+    page = window.pages["Ashwild"]
+    QTest.keyClick(page.viewport.fallback, Qt.Key.Key_T)
+    dialog = page.conversation
+    assert dialog is not None and dialog.profile.key == "mara"
+    topic = next(control for control in dialog.findChildren(QPushButton) if control.text() == "Where should I start?")
+    QTest.mouseClick(topic, Qt.MouseButton.LeftButton)
+    assert "Moonwater Ford" in dialog.reply.text()
+    QTest.mouseClick(dialog.tabs[1], Qt.MouseButton.LeftButton)
+    assert dialog.trade_button.isEnabled()
+    old_gold = game.character.gold
+    QTest.mouseClick(dialog.trade_button, Qt.MouseButton.LeftButton)
+    assert game.character.gold == old_gold - 23
+    QTest.mouseClick(dialog.tabs[2], Qt.MouseButton.LeftButton)
+    QTest.mouseClick(dialog.accept_quest, Qt.MouseButton.LeftButton)
+    QTest.mouseClick(dialog.pin, Qt.MouseButton.LeftButton)
+    assert game.quests.status(17) == "InProgress"
+    dialog.accept()
+    app.processEvents()
+    assert page.conversation is None and page.viewport.hud.frame.quest.title == "The Letter at Moonwater"

@@ -17,6 +17,7 @@ class Quest:
         prerequisites=(),
         requirements=(),
         objectives=(),
+        giver=None,
     ):
         self._quest_id = quest_id
         self._name = name
@@ -30,6 +31,7 @@ class Quest:
         self.prerequisites = tuple(prerequisites)
         self.requirements = tuple(requirements)
         self.objectives = tuple(objectives)
+        self.giver = giver
 
     @property
     def quest_id(self):

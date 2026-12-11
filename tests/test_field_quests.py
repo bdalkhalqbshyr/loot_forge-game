@@ -140,8 +140,8 @@ def test_lighting_beacons_persists_and_checks_proximity(game):
 
 def test_new_quest_lines_retain_old_quests_and_gate_finale(game):
     quests = game.quest_journal()
-    assert len(quests) == 16
-    assert len([quest for quest in quests if quest.objectives]) == 10
+    assert len(quests) == 24
+    assert len([quest for quest in quests if quest.objectives and not quest.giver]) == 10
     with pytest.raises(GameError, match="A Voice in the Gate"):
         game.accept_quest(15)
     assert game.quests.graph.ancestors(15) == [13, 12, 11, 7]

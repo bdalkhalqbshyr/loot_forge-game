@@ -45,3 +45,8 @@ class ExpeditionView:
     quest: TrackedQuest | None
     beacons: tuple
     interaction: str
+    residents: tuple
+    villages: tuple
+    nearby_resident: str
+    daylight: float
+    peaceful: bool

@@ -50,16 +50,26 @@ Open **Ashwild** from the sidebar or Dashboard to enter the single-player voxel 
 | Right click or B | Place the selected block |
 | Keys 1–3 or mouse wheel | Select wood, fieldstone, or packed earth |
 | Q, V, R | Hold to guard or tap near impact to parry, dodge, drink a health potion |
-| G, J | Light a nearby beacon, open the quest journal |
+| T, G, J | Talk to a nearby resident, light a nearby beacon, open the quest journal |
 | Esc, Ctrl+S | Release the mouse, save your expedition |
 
 The creatures signal before they attack. Time Q around the **Parry now** prompt for a counterattack window, or dodge through the strike with V. Land three hits in a row for a staggering finisher. Holding the primary mouse button repeats strikes or mining strokes. Equipment stats affect attack and defense. Discoveries and defeated creatures award XP and gold once. Recall to Ember Camp to rest. A defeat returns you to the camp with full health for up to 20 gold. Mining and building use the same pack as the forge. You can undo those edits until a fight or discovery changes your progress. The saved game includes your location, block edits, and one-time rewards. With `--2d`, the same expedition uses an overhead view and keyboard aiming.
 
 [Ashwild screenshot](screenshots/12-ashwild.png) · [Combat screenshot](screenshots/ashwild-combat.png)
 
+## Villages and trade
+
+Follow the west road from Ember Camp to **Willowcross**, then take the east road to **Copperwick** and follow the ridge north to **Lanternrest**. Residents walk between their posts as daylight changes. You can rest in any village.
+
+Stand near a resident and press **T**. Ask about the village on the **Talk** tab, compare their prices under **Trade**, or accept and turn in local jobs under **Commissions**. Village prices and stock are independent from the forge market. Stock, receipts, quest progress, and rewards are included in your save.
+
+Start **The Letter at Moonwater** with Mara Reed to meet Fen at the ford. Later jobs lead to Chime Quarry, Galespan Bridge, and Windcall Observatory. The **Villages** journal filter shows local commissions. **Find resident** pins the giver on the world HUD.
+
+[Willowcross](screenshots/village-willowcross.png) · [Village trade](screenshots/village-trade.png) · [Commissions](screenshots/village-commission.png)
+
 ## Field quests
 
-The journal contains sixteen quests, including ten field commissions. Start with **Beyond the Ember Gate**. Pin an accepted quest to show its next objective and compass direction in the Ashwild. The four-beacon chain ends at the Silent Foundry, where the Bellkeeper attacks faster after losing half its health. The **Bellkeeper Clasp** is the final quest reward.
+The journal contains 24 quests, including ten field objectives and eight village commissions. Start with **Beyond the Ember Gate**. Pin an accepted quest to show its next objective and compass direction in the Ashwild. The four-beacon chain ends at the Silent Foundry, where the Bellkeeper attacks faster after losing half its health. The **Bellkeeper Clasp** is the final quest reward.
 
 Mining, building, crafting, fighting, and lighting beacons count toward their corresponding objectives. You can make progress before accepting a quest. Building commissions count different locations. **Ready to claim** filters the journal to completed objectives. Press **J** to claim a reward from the field.
 

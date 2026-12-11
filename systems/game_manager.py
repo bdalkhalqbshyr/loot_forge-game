@@ -3,7 +3,7 @@
 import os
 import shutil
 from dataclasses import dataclass
-from math import floor, hypot
+from math import cos, floor, hypot, pi
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -22,9 +22,11 @@ from systems.inventory_system import InventorySystem
 from systems.item_service import ItemManager
 from systems.market_system import MarketSystem
 from systems.quest_system import QuestSystem
+from systems.settlement_catalog import BY_SITE, PEOPLE, VILLAGES
 from systems.shop_system import ShopSystem
 from systems.tavern_system import GoblinShift, MimicMatch
 from systems.undo_redo import Action, UndoRedoSystem
+from systems.village_trading import VillageTrading
 from systems.wildlands_system import BELLKEEPER, Wildlands, WorldChanges
 from systems.world_terrain import BEACONS, BUILD_BLOCKS, DROPS, LANDMARKS, SPAWN, Block, biome
 
@@ -41,6 +43,7 @@ class GameState:
     journal: tuple
     credits: tuple
     world: WorldChanges
+    village: tuple
 
 
 class GameManager:
@@ -95,6 +98,7 @@ class GameManager:
         self.inventory, self.equipment = inventory, equipment
         self.crafting, self.quests = crafting, quests
         self.shop, self.market, self._world = shop, market, world
+        self._village = VillageTrading(*data["village"])
         self._quest_order = tuple(quests.ranked())
         self._tracked_quest = self._saved_focus = tracking
         self._credits, self._revision = credits, data["revision"]
@@ -136,6 +140,7 @@ class GameManager:
             self.quests.snapshot(),
             tuple(sorted((key, self._credits.search(key)) for key in self._credits.keys())),
             self._world.changes(),
+            self._village.snapshot(),
         )
 
     def _restore(self, state):
@@ -147,6 +152,7 @@ class GameManager:
         self.market.restore(state.market)
         self.quests.restore(state.journal)
         self._world.restore_changes(state.world)
+        self._village.restore(state.village)
         self._credits = HashTable()
         for identity, gold in state.credits:
             self._credits.insert(identity, gold)
@@ -260,10 +266,22 @@ class GameManager:
             return made
         return self._change("Craft item", craft_batch)
 
-    def accept_quest(self, quest_id):
+    def _quest_contact(self, quest_id, resident):
+        quest = self.quests.get(quest_id)
+        if quest and quest.giver:
+            person = PEOPLE[quest.giver]
+            if resident != quest.giver:
+                place = BY_SITE[person.home][0]
+                raise GameError(f"Speak to {person.name} at {place}.")
+            self._require_villager(resident)
+
+    def accept_quest(self, quest_id, resident=None):
+        self._quest_contact(quest_id, resident)
         return self._change("Accept quest", self.quests.accept, quest_id, self.character)
 
-    def complete_quest(self, quest_id):
+    def complete_quest(self, quest_id, resident=None):
+        self._quest_contact(quest_id, resident)
+
         def award(amount):
             if self.character.grant_xp(amount):
                 self.character.current_health = self.equipment.totals(self.character).total_health
@@ -371,7 +389,10 @@ class GameManager:
             quantity) for item, quantity in quest.requirements)
 
     def quest_pin(self, quest_id):
-        if self.quests.status(quest_id) != "InProgress":
+        quest = self.quests.get(quest_id)
+        state = self.quests.status(quest_id)
+        can_find_giver = quest and quest.giver and state == "Available" and not self.quests.blockers(quest, self.character)
+        if state != "InProgress" and not can_find_giver:
             raise GameError("Accept this quest before pinning it.")
         self._tracked_quest = None if self._tracked_quest == quest_id else quest_id
         return self._tracked_quest is not None
@@ -380,8 +401,11 @@ class GameManager:
         return self._tracked_quest == quest_id
 
     def active_quest(self):
-        if self._tracked_quest is not None and self.quests.status(self._tracked_quest) == "InProgress":
-            return self.quests.get(self._tracked_quest)
+        pinned = self.quests.get(self._tracked_quest) if self._tracked_quest is not None else None
+        if pinned is not None:
+            state = self.quests.status(pinned.quest_id)
+            if state == "InProgress" or pinned.giver and state == "Available" and not self.quests.blockers(pinned, self.character):
+                return pinned
         active = [quest for quest in self._quest_order if self.quests.status(quest.quest_id) == "InProgress"]
         return next((quest for quest in active if quest.objectives), active[0] if active else None)
 
@@ -389,9 +413,16 @@ class GameManager:
         quest = self.active_quest()
         if quest is None:
             return None
+        guide = PEOPLE.get(quest.giver)
+        if guide and self.quests.status(quest.quest_id) == "Available":
+            _, x, z = BY_SITE[guide.home]
+            return TrackedQuest(quest.name, f"Talk to {guide.name} · T", "", (x, z), False)
         goals = self.quest_objectives(quest)
         remaining = next((objective for objective in goals if not objective.complete), None)
         if remaining is None:
+            if guide:
+                _, x, z = BY_SITE[guide.home]
+                return TrackedQuest(quest.name, f"Return to {guide.name} · T", "", (x, z), True)
             return TrackedQuest(quest.name, "Ready to claim · J", "", None, True)
         location = None
         if remaining.landmark:
@@ -417,6 +448,11 @@ class GameManager:
         """Return shop and market totals for the current adventurer."""
         bought = sum(qty * price for _, qty, price, direction in self.shop.transactions if direction == "Buy")
         sold = sum(qty * price for _, qty, price, direction in self.shop.transactions if direction == "Sell")
+        for resident, item_id, qty, price, direction in self._village.receipts:
+            if direction == "Buy":
+                bought += qty * price
+            else:
+                sold += qty * price
         for fill in self.market.transactions:
             if fill.buyer_character_id == self.character.character_id:
                 bought += fill.total_price
@@ -455,6 +491,34 @@ class GameManager:
     def shift_stop(self):
         return self._shift.stop()
 
+    def resident_profile(self, resident):
+        return PEOPLE.get(resident)
+
+    def _require_villager(self, resident):
+        world = self._world
+        return world.villagers.require(world.x, world.y, world.z, world.time, resident)
+
+    def world_talk(self):
+        world = self._world
+        nearby = self._require_villager(None)
+        key = "talk:" + nearby.key
+        if key not in world.ledger:
+            self._change(f"Talk to {nearby.name}", world.remember, key)
+        return PEOPLE[nearby.key]
+
+    def resident_quests(self, resident):
+        return tuple(quest for quest in self._quest_order if quest.giver == resident)
+
+    def resident_offers(self, resident):
+        return self._village.offers(resident)
+
+    def resident_trade(self, resident, item_id, quantity, buy):
+        self._require_villager(resident)
+        label = "Buy from" if buy else "Sell to"
+        name = PEOPLE[resident].name
+        return self._change(f"{label} {name}", self._village.trade, resident,
+                            self.character, self.inventory, self.item(item_id), quantity, buy)
+
     def world_view(self):
         world = self._world
         target = world.aim.enemy
@@ -464,6 +528,10 @@ class GameManager:
             for foe in world.enemies.values() if hypot(foe.x - world.x, foe.z - world.z) < 24
         )
         markers = tuple((name, x, z, "site:" + tag in world.ledger) for tag, name, x, z in LANDMARKS)
+        residents = world.villagers.visible(world.x, world.z, world.time)
+        contact = world.villagers.contact(world.x, world.y, world.z, world.time)
+        villages = tuple((village.name, village.x, village.z, village.accent,
+                          "site:" + village.key in world.ledger) for village in VILLAGES)
         nearby = world.nearby_beacon()
         beacons = tuple((x, y, z, "beacon:" + key in world.ledger) for key, (_, x, y, z) in BEACONS.items())
         return ExpeditionView(
@@ -475,6 +543,8 @@ class GameManager:
             sum(key.startswith("site:") for key in world.ledger), markers,
             block.block if block else None, world.combo, world.evading, world.parry_window > 0,
             self._quest_tracker(), beacons, f"G · Light {nearby[1]} beacon" if nearby and not nearby[2] else "",
+            residents, villages, f"T · Talk to {contact.name}" if contact else "",
+            .82 + .18 * cos(world.time * 2 * pi / 190), world.villagers.safe(world.x, world.z),
         )
 
     def world_materials(self):
@@ -519,11 +589,11 @@ class GameManager:
 
     def world_rest(self):
         def rest():
-            if self._world.zone != "Ember Camp":
-                raise GameError("Return to Ember Camp to rest.")
+            if self._world.zone != "Ember Camp" and not self._world.villagers.safe(self._world.x, self._world.z):
+                raise GameError("Rest at Ember Camp or in a village.")
             self.character.current_health = self.stats.total_health
         self._change("Rest at camp", rest)
-        self._world.note("You rested by the emberstones. Health restored.")
+        self._world.note(f"You rested at {self._world.zone}. Health restored.")
 
     def world_drink(self):
         def drink():
@@ -548,6 +618,10 @@ class GameManager:
             if not world.terrain.set_block(cell, Block.AIR):
                 return False
             world.record("mine", item.item_id)
+            x, _, z = cell
+            for site, _, sx, sz in LANDMARKS:
+                if hypot(x - sx, z - sz) <= 5:
+                    world.record("mine", f"{item.item_id}@{site}")
             return True
 
         self._change(f"Mine {item.name}", mine)
@@ -645,4 +719,6 @@ class GameManager:
                 return
         if discovery and world.remember("site:" + discovery[0]):
             self._expedition_award(15, 24)
-            world.note(f"Discovered {discovery[1]} · +15 gold, +24 XP.")
+            village = next((village for village in VILLAGES if village.key == discovery[0]), None)
+            tip = " · Press T near a resident." if village else "."
+            world.note(f"Discovered {discovery[1]} · +15 gold, +24 XP{tip}")

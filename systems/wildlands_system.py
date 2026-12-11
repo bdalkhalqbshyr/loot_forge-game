@@ -4,8 +4,10 @@ from dataclasses import dataclass
 from math import atan2, cos, floor, hypot, inf, pi, sin
 
 from systems.errors import GameError
+from systems.settlement_catalog import OUTPOSTS, in_settlement
+from systems.village_life import VillageLife
 from systems.world_terrain import (
-    AUTOMATIC, BEACONS, BUILD_BLOCKS, CEILING, LANDMARKS, PASSABLE, SPAWN, Block, Terrain,
+    AUTOMATIC, BEACONS, BUILD_BLOCKS, CEILING, DROPS, LANDMARKS, PASSABLE, SPAWN, Block, Terrain,
     biome, chunk_at, ground, sample,
 )
 
@@ -78,6 +80,7 @@ class Wildlands:
 
     def __init__(self, changes=WorldChanges(), checkpoint=None):
         self.terrain = Terrain(changes.edits)
+        self.villagers = VillageLife(self.terrain)
         self.ledger = set(changes.ledger)
         self._ledger_view = changes.ledger
         self.metrics = {(kind, target): count for kind, target, count in changes.metrics}
@@ -101,9 +104,10 @@ class Wildlands:
         self.time = 0.0
         self.enemies = {}
         self.active_region = None
+        self.arrival = None
         self.aim = Aim()
         self.selected = 0
-        self.message = "Follow the emberstones north to Cinderwatch Ruin."
+        self.message = "Follow the west road to Willowcross. Press T to talk to a nearby resident."
         self.respawn_if_blocked()
         self.stream_creatures()
         self.update_aim()
@@ -143,7 +147,7 @@ class Wildlands:
         self._metric_view = tuple(sorted((key[0], key[1], total) for key, total in self.metrics.items()))
 
     def objective_count(self, kind, target):
-        prefix = {"discover": "site:", "vanquish": "foe:", "light": "beacon:"}.get(kind)
+        prefix = {"discover": "site:", "vanquish": "foe:", "light": "beacon:", "talk": "talk:"}.get(kind)
         if prefix:
             return int(prefix + target in self.ledger)
         return self.metrics.get((kind, target), 0)
@@ -255,7 +259,7 @@ class Wildlands:
         hit = self.aim.block
         if hit is None:
             raise GameError("Aim at a nearby block.")
-        if hit.material in (Block.BEDROCK, Block.EMBERSTONE):
+        if hit.material in (Block.BEDROCK, Block.EMBERSTONE) or hit.material not in DROPS:
             raise GameError("This stone is bound to the land.")
         if self.protected(hit.block):
             raise GameError("The guild keeps the campsite intact.")
@@ -281,7 +285,7 @@ class Wildlands:
     @staticmethod
     def protected(cell):
         x, y, z = cell
-        return abs(x) <= 4 and -5 <= z <= 6 and y <= 8
+        return (abs(x) <= 4 and -5 <= z <= 6 and y <= 8) or in_settlement(x, z) is not None
 
     @staticmethod
     def _overlaps(cell, x, y, z, radius, height):
@@ -372,6 +376,7 @@ class Wildlands:
             ("glassroot-imp", CINDER, -22.5, 8.5),
             ("broken-gate-warden", WARDEN, 23.4, -7.9),
             ("bellkeeper", BELLKEEPER, 1.55, -40.65),
+            ("quarry-scrapper", CINDER, 35.8, 17.4),
         ):
             if hypot(x - self.x, z - self.z) < 29:
                 self._spawn(key, profile, x, z)
@@ -381,7 +386,7 @@ class Wildlands:
                     continue
                 x = cx * 12 + 2 + sample(cx, cz, 11) * 8
                 z = cz * 12 + 2 + sample(cx, cz, 312) * 8
-                if hypot(x - self.x, z - self.z) < 27:
+                if hypot(x - self.x, z - self.z) < 27 and not self.villagers.safe(x, z):
                     profile = {"Ember Meadow": MOSS, "Glassroot Woods": CINDER, "Copper Barrens": WARDEN}
                     self._spawn(f"{cx}/{cz}", profile[biome(floor(x), floor(z))], x, z)
 
@@ -395,7 +400,8 @@ class Wildlands:
             x, z = foe.x + move_x, foe.z + move_z
             limit = floor(foe.y + .1)
             height = self.terrain.surface(floor(x), floor(z), limit)
-            if abs(height - foe.y) <= 1.1 and not self._blocked(x, height, z, .31, 1.48):
+            if (not self.villagers.safe(x, z) and abs(height - foe.y) <= 1.1
+                    and not self._blocked(x, height, z, .31, 1.48)):
                 foe.x, foe.y, foe.z = x, height, z
 
     def _clear_strike(self, foe, pose=None):
@@ -445,9 +451,13 @@ class Wildlands:
             self._walk(dx * scale, dz * scale)
         self._fall(dt)
         self.stream_creatures()
+        village = in_settlement(self.x, self.z)
+        if village is not None and self.arrival != village.key:
+            self.note(f"Welcome to {village.name}. Press T near a resident to talk.")
+        self.arrival = village.key if village else None
 
         attacks = []
-        camping = self.protected((floor(self.x), 4, floor(self.z)))
+        camping = self.protected((floor(self.x), 4, floor(self.z))) or self.villagers.safe(self.x, self.z)
         for foe in self.enemies.values():
             foe.flash = max(0, foe.flash - dt)
             if foe.hp <= 0:
@@ -500,4 +510,10 @@ class Wildlands:
 
     @property
     def zone(self):
+        village = in_settlement(self.x, self.z)
+        if village:
+            return village.name
+        outpost = next((name for _, name, x, z in OUTPOSTS if hypot(x + .5 - self.x, z + .5 - self.z) < 3.8), None)
+        if outpost:
+            return outpost
         return "Ember Camp" if self.protected((floor(self.x), 4, floor(self.z))) else biome(floor(self.x), floor(self.z))

@@ -77,6 +77,16 @@ def terrain_geometry(chunk, visible_faces):
                 return tuple(value + (0.12 if side in (0, 4) else -0.12)
                              if axis == (0 if side < 2 else 2) else value for axis, value in enumerate(dot))
             quad(vertices, indices, [raise_out(dot) for dot in (p, q, r, s)], face_color(x, y, z, block, 2, shade))
+        if block == Block.WINDOW and side not in (2, 3):
+            p, q, _, s = points
+            du = tuple(b - a for a, b in zip(p, q))
+            dv = tuple(b - a for a, b in zip(p, s))
+            depth = tuple((.5 if side in (0, 4) else -.5) if axis == side // 2 else 0 for axis in range(3))
+            for left, low, right, high in ((0, .44, 1, .55), (.44, 0, .55, 1), (0, .03, 1, .10),
+                                           (0, .91, 1, .98), (.03, 0, .10, 1), (.90, 0, .97, 1)):
+                strip = [tuple(p[k] + du[k] * u + dv[k] * v + depth[k] for k in range(3))
+                         for u, v in ((left, low), (right, low), (right, high), (left, high))]
+                quad(vertices, indices, strip, face_color(x, y, z, Block.TIMBER, side, shade))
         if block in ORE_SPOTS:
             p, q, _, s = points
             d1 = tuple(b - a for a, b in zip(p, q))
@@ -159,6 +169,25 @@ class Creatures(SceneRows):
             "kind": foe.kind, "x": foe.pose[0] * 100, "y": foe.pose[1] * 100, "z": foe.pose[2] * 100,
             "yaw": -degrees(foe.pose[3]) + 180, "stagger": foe.stagger, "windup": foe.winding_up,
         }) for foe in foes]
+        if [key for key, _ in rows] != [key for key, _ in self.rows]:
+            self.beginResetModel()
+            self.rows = rows
+            self.endResetModel()
+        elif rows != self.rows:
+            self.rows = rows
+            self.dataChanged.emit(self.index(0), self.index(len(rows) - 1), [ROLE])
+
+
+class Residents(SceneRows):
+    def __init__(self, parent=None):
+        super().__init__(b"person", parent)
+
+    def show(self, villagers):
+        rows = [(person.key, {
+            "name": person.name, "key": person.key, "x": person.pose[0] * 100, "y": person.pose[1] * 100,
+            "z": person.pose[2] * 100, "yaw": -degrees(person.pose[3]) + 180,
+            "coat": person.coat, "skin": person.skin, "hair": person.hair, "stride": person.stride,
+        }) for person in villagers]
         if [key for key, _ in rows] != [key for key, _ in self.rows]:
             self.beginResetModel()
             self.rows = rows

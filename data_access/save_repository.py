@@ -3,7 +3,7 @@
 from contextlib import closing
 
 from data_access import (character_repository, equipment_repository, inventory_repository, item_repository,
-                         market_repository, quest_repository, recipe_repository, shop_repository, world_repository)
+                         market_repository, quest_repository, recipe_repository, shop_repository, village_repository, world_repository)
 from data_access.connection import get_connection, upgrade
 
 
@@ -35,6 +35,7 @@ class SaveRepository:
                 "shop": shop_repository.load(connection, character_id, by_id.__getitem__),
                 "market": market_repository.load(connection, by_id.__getitem__),
                 "world": world_repository.load(connection, character_id),
+                "village": village_repository.load(connection, character_id, by_id.__getitem__),
                 "credits": tuple(tuple(row) for row in connection.execute(
                     "SELECT CharacterID, Gold FROM Character WHERE CharacterID <> ? ORDER BY CharacterID",
                     (character_id,),
@@ -60,6 +61,7 @@ class SaveRepository:
             market_repository.save(connection, state.market)
             quest_repository.save(connection, character_id, state.journal)
             world_repository.save(connection, character_id, position, state.world, tracked_quest)
+            village_repository.save(connection, character_id, state.village)
             connection.executemany("UPDATE Character SET Gold = ? WHERE CharacterID = ?",
                                    ((gold, identity) for identity, gold in state.credits))
         return character_revision + 1, world_revision + 1

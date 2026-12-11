@@ -15,6 +15,9 @@ Item {
     property var beaconSignals: []
     property bool guard: false
     property bool carrying: true
+    property real daylight: 1
+    property bool peaceful: false
+    property color sky: Qt.rgba(.605 * daylight, .79 * daylight, .815 * daylight + (1 - daylight) * .24, 1)
     property color bladeColor: "#a77e58"
 
     component Prop: Model {
@@ -33,13 +36,13 @@ Item {
         anchors.fill: parent
         camera: eyes
         environment: SceneEnvironment {
-            clearColor: "#9ac9d0"
+            clearColor: root.sky
             backgroundMode: SceneEnvironment.Color
             antialiasingMode: SceneEnvironment.MSAA
             antialiasingQuality: SceneEnvironment.High
             fog: Fog {
                 enabled: true
-                color: "#9ac9d0"
+                color: root.sky
                 density: 1
                 depthEnabled: true
                 depthNear: 1300
@@ -54,6 +57,7 @@ Item {
             clipNear: 6
             clipFar: 7200
             Node {
+                visible: !root.peaceful || root.swing > 0
                 position: root.guard ? Qt.vector3d(23, -29, -72) : Qt.vector3d(47 + root.sway * 2, -45 - root.sway * 1.8, -77)
                 scale: Qt.vector3d(.83, .83, .83)
                 eulerRotation: Qt.vector3d(-20 - root.swing * 115, -17, 19 - root.swing * (root.combo === 3 ? 166 : 126))
@@ -72,7 +76,7 @@ Item {
                 required property var meshData
                 geometry: meshData
                 materials: PrincipledMaterial {
-                    baseColor: "white"
+                    baseColor: Qt.rgba(root.daylight, root.daylight, root.daylight + (1 - root.daylight) * .45, 1)
                     lighting: PrincipledMaterial.NoLighting
                     vertexColorsEnabled: true
                     cullMode: Material.NoCulling
@@ -121,6 +125,56 @@ Item {
                        scale: Qt.vector3d(.32, 1.25, .32); tint: "#ffc460"; opacity: .64; glow: true }
                 Prop { visible: beacon.modelData.lit; source: "#Cylinder"; position.y: 238;
                        scale: Qt.vector3d(.065, 2.82, .065); tint: "#ffe099"; opacity: .55; glow: true }
+            }
+        }
+
+        Repeater3D {
+            model: worldResidents
+            delegate: Node {
+                id: villager
+                required property var person
+                property real pace: Math.sin(person.stride) * 18
+                position: Qt.vector3d(person.x, person.y, person.z)
+                eulerRotation.y: person.yaw
+                Prop { position: Qt.vector3d(0, 86, 0); scale: Qt.vector3d(.36, .49, .24); tint: villager.person.coat }
+                Prop { position: Qt.vector3d(0, 69, 0); scale: Qt.vector3d(.41, .18, .26); tint: villager.person.coat }
+                Prop { position: Qt.vector3d(0, 112, 0); source: "#Cylinder"; scale: Qt.vector3d(.14, .16, .14); tint: villager.person.skin }
+                Prop { position: Qt.vector3d(0, 128, 1); source: "#Sphere"; scale: Qt.vector3d(.248, .302, .252); tint: villager.person.skin }
+                Prop { position: Qt.vector3d(0, 140, -3); source: "#Sphere"; scale: Qt.vector3d(.256, .22, .263); tint: villager.person.hair }
+                Prop { position: Qt.vector3d(0, 124, 13); scale: Qt.vector3d(.09, .022, .014); tint: "#6f443a" }
+                Prop { position: Qt.vector3d(0, 130, 13); source: "#Sphere"; scale: Qt.vector3d(.051, .079, .064); tint: villager.person.skin }
+                Prop { position: Qt.vector3d(-6, 132, 13); scale: Qt.vector3d(.035, .037, .02); tint: "#34303b" }
+                Prop { position: Qt.vector3d(6, 132, 13); scale: Qt.vector3d(.035, .037, .02); tint: "#34303b" }
+                Prop { position: Qt.vector3d(0, 72, 1); scale: Qt.vector3d(.39, .075, .264); tint: "#57404a" }
+                Prop { position: Qt.vector3d(0, 72, 15); scale: Qt.vector3d(.10, .055, .03); tint: "#d3a66b" }
+                Prop { visible: villager.person.key === "iona"; position: Qt.vector3d(0, 84, 13);
+                       scale: Qt.vector3d(.235, .31, .041); tint: "#624553" }
+                Prop { visible: villager.person.key === "nera" || villager.person.key === "sable";
+                       position: Qt.vector3d(0, 140, 1); source: "#Cylinder";
+                       scale: Qt.vector3d(.40, .046, .39); tint: villager.person.coat }
+                Prop { visible: villager.person.key === "fen"; position: Qt.vector3d(-13, 67, 13);
+                       scale: Qt.vector3d(.20, .25, .12); tint: "#d19b62" }
+                Prop { visible: villager.person.key === "mara"; position: Qt.vector3d(9, 92, -15);
+                       scale: Qt.vector3d(.24, .34, .14); tint: "#9d7555" }
+                Repeater3D {
+                    model: 2
+                    delegate: Node {
+                        required property int index
+                        property int side: index === 0 ? -1 : 1
+                        Node {
+                            position: Qt.vector3d(parent.side * 10, 63, 0)
+                            eulerRotation.x: parent.side * villager.pace
+                            Prop { position.y: -26; scale: Qt.vector3d(.15, .49, .15); tint: "#5b4f61" }
+                            Prop { position: Qt.vector3d(0, -53, 5); scale: Qt.vector3d(.17, .17, .25); tint: "#5d4141" }
+                        }
+                        Node {
+                            position: Qt.vector3d(parent.side * 23, 102, 0)
+                            eulerRotation: Qt.vector3d(parent.side * -villager.pace, 0, parent.side * 9)
+                            Prop { position.y: -16; scale: Qt.vector3d(.13, .35, .15); tint: villager.person.coat }
+                            Prop { position.y: -38; source: "#Sphere"; scale: Qt.vector3d(.125, .17, .13); tint: villager.person.skin }
+                        }
+                    }
+                }
             }
         }
 

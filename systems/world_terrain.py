@@ -5,6 +5,9 @@ from enum import IntEnum
 from functools import lru_cache
 from math import floor, inf
 
+from systems.settlement_catalog import SOCIAL_SITES, VILLAGES, in_settlement, trail_distance
+from systems.village_terrain import build_settlements
+
 
 class Block(IntEnum):
     AIR = 0
@@ -23,6 +26,17 @@ class Block(IntEnum):
     BEDROCK = 13
     NEEDLES = 14
     BLOOM = 15
+    PLASTER = 16
+    TERRACOTTA = 17
+    SLATE = 18
+    WINDOW = 19
+    FABRIC_TEAL = 20
+    FABRIC_RUST = 21
+    FABRIC_IRIS = 22
+    TIMBER = 23
+    MORTAR = 24
+    LANTERN = 25
+    COPPER = 26
 
 
 CHUNK = 12
@@ -45,7 +59,7 @@ LANDMARKS = (
     ("grove", "Glassroot Grove", -23, 9),
     ("arch", "The Broken Gate", 23, -6),
     ("foundry", "The Silent Foundry", 0, -39),
-)
+) + SOCIAL_SITES
 
 BEACONS = {
     "watchtower": ("Cinderwatch", 1, 5, -22),
@@ -87,6 +101,8 @@ def field(x, z, scale, salt):
 
 @lru_cache(maxsize=24000)
 def ground(x, z):
+    if in_settlement(x, z, extra=3):
+        return 4
     hills = field(x, z, 23, 7) * 6 + field(x, z, 8, 16) * 3
     height = max(2, min(9, int(hills + .25)))
     # Feather the authored level paths into the hills, including at chunk borders.
@@ -94,6 +110,7 @@ def ground(x, z):
         max(abs(x) - 7, abs(z) - 7, 0),
         max(abs(x) - 2, -z - 24, z, 0),
         max(abs(x) - 23, abs(z - 5) - 1, 0),
+        trail_distance(x, z),
         *(max(abs(x - lx) - 2, abs(z - lz) - 2, 0) for _, _, lx, lz in LANDMARKS),
     )
     return max(4 - ramp, min(4 + ramp, height))
@@ -113,9 +130,9 @@ def biome(x, z):
 
 @lru_cache(maxsize=24000)
 def tree(x, z):
-    if max(abs(x), abs(z)) < 10 or ground(x, z) <= SEA:
+    if max(abs(x), abs(z)) < 10 or ground(x, z) <= SEA or in_settlement(x, z, extra=3):
         return False
-    if abs(x) <= 3 and -24 <= z <= 1 or abs(z - 5) <= 2:
+    if abs(x) <= 3 and -24 <= z <= 1 or abs(z - 5) <= 2 or trail_distance(x, z) <= 1:
         return False
     if any(max(abs(x - lx), abs(z - lz)) <= 4 for _, _, lx, lz in LANDMARKS):
         return False
@@ -143,7 +160,8 @@ def authored_blocks():
         add(-2, 6, z, Block.EMBERSTONE)
         add(2, 5, z, Block.STONE)
     for x, z in ((-9, 5), (-16, 6), (11, 5), (18, 5)):
-        add(x, ground(x, z) + 1, z, Block.EMBERSTONE)
+        if not in_settlement(x, z):
+            add(x, ground(x, z) + 1, z, Block.EMBERSTONE)
     for x in range(-2, 5):
         for z in range(-23, -17):
             if x in (-2, 4) or z == -23 or z == -18 and x not in (0, 1, 2):
@@ -172,6 +190,8 @@ def authored_blocks():
                 add(x, 4, z, Block.BRICKS)
     for _, x, y, z in BEACONS.values():
         add(x, y, z, Block.EMBERSTONE)
+    for key, decoration in build_settlements(Block, ground, VILLAGES).items():
+        layout.setdefault(key, {}).update(decoration)
     return layout
 
 
@@ -181,7 +201,7 @@ FEATURES = authored_blocks()
 @lru_cache(maxsize=18000)
 def column(x, z):
     height, zone = ground(x, z), biome(x, z)
-    road = abs(x) <= 2 and -24 <= z <= 0 or abs(z - 5) <= 1 and -23 <= x <= 23
+    road = abs(x) <= 2 and -24 <= z <= 0 or abs(z - 5) <= 1 and -23 <= x <= 23 or trail_distance(x, z) == 0
     top = Block.SAND if height <= SEA or zone == "Copper Barrens" else Block.MEADOW
     if road:
         top = Block.EARTH
@@ -260,6 +280,8 @@ class Terrain:
         if not 0 < y <= CEILING:
             return False
         material = Block(material)
+        if material > Block.BLOOM:
+            return False
         if self.at(*key) == material:
             return False
         if material == self.original(*key):

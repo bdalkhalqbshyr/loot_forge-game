@@ -23,10 +23,11 @@ def definitions(connection, item_by_id):
         Quest(row["QuestID"], row["Name"], row["Description"] or "", row["DifficultyName"],
               row["DefaultPriority"], row["RequiredLevel"], row["RewardXP"], row["RewardGold"],
               rewards.get(row["QuestID"]), dependencies.get(row["QuestID"], ()),
-              requirements.get(row["QuestID"], ()), objectives.get(row["QuestID"], ()))
+              requirements.get(row["QuestID"], ()), objectives.get(row["QuestID"], ()), row["Resident"])
         for row in connection.execute("""
-            SELECT q.*, d.DifficultyName, d.DefaultPriority FROM Quest q
-            JOIN QuestDifficulty d ON d.DifficultyID = q.DifficultyID ORDER BY q.QuestID
+            SELECT q.*, d.DifficultyName, d.DefaultPriority, g.Resident FROM Quest q
+            JOIN QuestDifficulty d ON d.DifficultyID = q.DifficultyID
+            LEFT JOIN QuestGiver g ON g.QuestID = q.QuestID ORDER BY q.QuestID
         """)
     )
 

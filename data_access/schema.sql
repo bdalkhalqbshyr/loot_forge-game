@@ -323,7 +323,7 @@ CREATE TABLE WorldLedger (
 CREATE TABLE QuestObjective (
     QuestID INTEGER NOT NULL REFERENCES Quest(QuestID) ON DELETE CASCADE,
     Position INTEGER NOT NULL,
-    Kind TEXT NOT NULL CHECK (Kind IN ('discover', 'vanquish', 'hunt', 'mine', 'build', 'craft', 'light', 'parry', 'evade')),
+    Kind TEXT NOT NULL CHECK (Kind IN ('discover', 'vanquish', 'hunt', 'mine', 'build', 'craft', 'light', 'parry', 'evade', 'talk')),
     Target TEXT NOT NULL,
     Amount INTEGER NOT NULL CHECK (Amount > 0),
     Label TEXT NOT NULL,
@@ -340,4 +340,35 @@ CREATE TABLE WorldMetric (
 CREATE TABLE ActiveQuestFocus (
     CharacterID INTEGER PRIMARY KEY REFERENCES Character(CharacterID) ON DELETE CASCADE,
     QuestID INTEGER NOT NULL REFERENCES Quest(QuestID) ON DELETE CASCADE
+);
+
+-- Town trades have their own price lists and stock, independent of the forge shop.
+CREATE TABLE VillageOffer (
+    Resident TEXT NOT NULL,
+    ItemID INTEGER NOT NULL REFERENCES Item(ItemID),
+    BuyPrice INTEGER NOT NULL CHECK (BuyPrice >= 0),
+    SellPrice INTEGER NOT NULL CHECK (SellPrice >= 0),
+    StartingStock INTEGER NOT NULL CHECK (StartingStock >= 0),
+    PRIMARY KEY (Resident, ItemID)
+);
+CREATE TABLE VillageStock (
+    Resident TEXT NOT NULL,
+    ItemID INTEGER NOT NULL,
+    Quantity INTEGER NOT NULL CHECK (Quantity >= 0),
+    PRIMARY KEY (Resident, ItemID),
+    FOREIGN KEY (Resident, ItemID) REFERENCES VillageOffer(Resident, ItemID)
+);
+CREATE TABLE VillageReceipt (
+    ReceiptID INTEGER PRIMARY KEY,
+    CharacterID INTEGER NOT NULL REFERENCES Character(CharacterID) ON DELETE CASCADE,
+    Resident TEXT NOT NULL,
+    ItemID INTEGER NOT NULL,
+    Quantity INTEGER NOT NULL CHECK (Quantity > 0),
+    UnitPrice INTEGER NOT NULL CHECK (UnitPrice >= 0),
+    Direction TEXT NOT NULL CHECK (Direction IN ('Buy', 'Sell')),
+    FOREIGN KEY (Resident, ItemID) REFERENCES VillageOffer(Resident, ItemID)
+);
+CREATE TABLE QuestGiver (
+    QuestID INTEGER PRIMARY KEY REFERENCES Quest(QuestID) ON DELETE CASCADE,
+    Resident TEXT NOT NULL
 );

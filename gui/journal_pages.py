@@ -10,6 +10,7 @@ from gui.graph_view import DependencyView
 from gui.jobs import Job
 from gui.theme import EMBER, GOLD, MINT, RARITY
 from gui.trade_pages import dependency_levels
+from systems.settlement_catalog import BY_SITE
 
 
 class DashboardPage(Page):
@@ -103,11 +104,11 @@ class DashboardPage(Page):
 
 class QuestsPage(Page):
     def __init__(self, window):
-        super().__init__(window, "Quests", "Take a guild commission or follow the Ashwild’s four-beacon expedition.")
+        super().__init__(window, "Quests", "Track village commissions and the Ashwild’s four-beacon expedition.")
         content = QHBoxLayout()
         content.setSpacing(12)
         board, journal = card("Guild journal")
-        self.filter = combo((("All quests", "all"), ("Field quests", "field"), ("Deliveries", "supply"),
+        self.filter = combo((("All quests", "all"), ("Villages", "village"), ("Field quests", "field"), ("Deliveries", "supply"),
                              ("In progress", "active"), ("Ready to claim", "ready")))
         self.filter.setAccessibleName("Quest filter")
         self.journal_count = label("", "micro")
@@ -131,7 +132,7 @@ class QuestsPage(Page):
         self.accept = button("Accept quest", self.accept_quest, primary=True)
         self.claim = button("Claim reward", self.complete_quest, primary=True)
         self.pin = button("Pin", self.toggle_pin, tip="Show this objective in the Ashwild.")
-        self.expedition = button("Enter Ashwild", lambda: self.window.navigate("Ashwild"))
+        self.expedition = button("Enter Ashwild", self.find_quest_location)
         info.addLayout(row(self.expedition, None, self.pin, self.accept, self.claim))
         content.addWidget(display, 6)
         self.layout.addLayout(content, 1)
@@ -151,7 +152,8 @@ class QuestsPage(Page):
             finished = status == "Completed"
             ready = status == "InProgress" and not blockers and all(goal.complete for goal in goals)
             completed += finished
-            if (mode == "field" and not quest.objectives or mode == "supply" and quest.objectives
+            if (mode == "field" and (not quest.objectives or quest.giver) or mode == "supply" and quest.objectives
+                    or mode == "village" and not quest.giver
                     or mode == "active" and status != "InProgress" or mode == "ready" and not ready):
                 continue
             short = ("Completed" if finished else "Locked" if blockers else "Ready to claim" if ready
@@ -179,6 +181,7 @@ class QuestsPage(Page):
         self.name.setText(quest.name)
         self.meta.setText(f"{quest.difficulty_name}  ·  Priority {quest.difficulty_priority}  ·  Level {quest.required_level}")
         self.description.setText(quest.description)
+        giver = self.game.resident_profile(quest.giver) if quest.giver else None
         self.objectives.setVisible(bool(goals))
         # Keep the card title when rebuilding the progress rows.
         while self.checklist.count() > 1:
@@ -199,18 +202,23 @@ class QuestsPage(Page):
         ready = all(goal.complete for goal in goals)
         if blockers:
             text = "  ·  ".join(blockers)
+        elif giver and (state == "Available" or ready):
+            action = "Return to" if state == "InProgress" else "Talk to"
+            text = f"{action} {giver.name} at {BY_SITE[giver.home][0]}."
         elif state == "InProgress":
             text = "Ready to claim." if ready else "In progress"
         else:
             text = "Available to accept."
         self.state.setText(text)
-        self.accept.setVisible(not finished and state != "InProgress")
+        self.accept.setVisible(not giver and not finished and state != "InProgress")
         self.accept.setEnabled(not blockers)
-        self.claim.setVisible(not finished and state == "InProgress")
+        self.claim.setVisible(not giver and not finished and state == "InProgress")
         self.claim.setEnabled(not blockers and ready)
-        self.pin.setVisible(state == "InProgress")
+        self.pin.setVisible(state == "InProgress" or bool(giver and state == "Available" and not blockers))
         self.pin.setText("Unpin" if self.game.quest_pinned(quest.quest_id) else "Pin")
-        self.expedition.setVisible(bool(quest.objectives))
+        self.expedition.setVisible(bool(quest.objectives) and not finished)
+        self.expedition.setText("Find resident" if giver and (state == "Available" or ready) else "Enter Ashwild")
+        self.expedition.setEnabled(not blockers or giver is None)
         self.graph.setVisible(bool(quest.prerequisites))
         if self.last_quest != quest.quest_id and quest.prerequisites:
             prerequisites, links = self.game.quest_dependencies(quest)
@@ -219,6 +227,12 @@ class QuestsPage(Page):
                 links, dependency_levels(quest.quest_id, links),
             )
         self.last_quest = quest.quest_id
+
+    def find_quest_location(self):
+        quest = self.by_id.get(self.entries.key)
+        if quest and quest.giver and not self.game.quest_pinned(quest.quest_id):
+            self.act(lambda: self.game.quest_pin(quest.quest_id), "Route marked in the Ashwild.")
+        self.window.navigate("Ashwild")
 
     def show_quest(self, quest_id):
         self.filter.setCurrentIndex(0)
