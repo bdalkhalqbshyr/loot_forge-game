@@ -81,6 +81,7 @@ def test_all_requested_actions_undo_and_redo(game):
 
 
 def test_wrong_slot_fails_and_replacement_updates_comparison(game):
+    shields = game.inventory.get_item_quantity(1020)
     game.add(1020)
     slot = game.inventory.search_by_id(1020)[0].slot_index
     before = game.snapshot()
@@ -93,7 +94,7 @@ def test_wrong_slot_fails_and_replacement_updates_comparison(game):
     game.equip(slot, "Shield")
     game.add(1021)
     game.equip(game.inventory.search_by_id(1021)[0].slot_index)
-    assert game.inventory.get_item_quantity(1020) == 1
+    assert game.inventory.get_item_quantity(1020) == shields + 1
     assert game.equipment.get("Shield").item_id == 1021
 
 

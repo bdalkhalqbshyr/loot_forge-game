@@ -16,7 +16,9 @@ class SaveRepository:
     def load(self, character_id):
         with closing(get_connection(self.path)) as connection, connection:
             connection.execute("BEGIN")
-            character, revision = character_repository.load(connection, character_id)
+            character, character_revision = character_repository.load(connection, character_id)
+            world_revision = connection.execute("SELECT Revision FROM WorldRevision WHERE Singleton = 1").fetchone()[0]
+            revision = character_revision, world_revision
             items = item_repository.load(connection)
             by_id = {item.item_id: item for item in items}
             return {
@@ -43,7 +45,13 @@ class SaveRepository:
         capacity = len(state.inventory[1])
         with closing(get_connection(self.path)) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
-            character_repository.save(connection, character, capacity, stats, revision)
+            character_revision, world_revision = revision
+            changed = connection.execute("""
+                UPDATE WorldRevision SET Revision = Revision + 1 WHERE Singleton = 1 AND Revision = ?
+            """, (world_revision,))
+            if changed.rowcount != 1:
+                raise character_repository.SaveConflict("A newer save exists. Reload before saving again.")
+            character_repository.save(connection, character, capacity, stats, character_revision)
             equipment_repository.clear(connection, character_id)
             inventory_repository.save(connection, character_id, state.inventory)
             equipment_repository.save(connection, character_id, capacity, state.equipment)
@@ -52,4 +60,4 @@ class SaveRepository:
             quest_repository.save(connection, character_id, state.journal)
             connection.executemany("UPDATE Character SET Gold = ? WHERE CharacterID = ?",
                                    ((gold, identity) for identity, gold in state.credits))
-        return revision + 1
+        return character_revision + 1, world_revision + 1

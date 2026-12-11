@@ -1,9 +1,10 @@
-"""SQLite connection and the versioned upgrade of the supplied data."""
+"""SQLite connection and transactional, versioned upgrades."""
 
 import sqlite3
 from pathlib import Path
 
 DATABASE_PATH = Path(__file__).resolve().with_name("rpg.db")
+SCHEMA_VERSION = 2
 
 
 def get_connection(database=DATABASE_PATH):
@@ -14,12 +15,19 @@ def get_connection(database=DATABASE_PATH):
 
 
 def upgrade(connection):
-    """Run each schema migration in one transaction. Repeated calls are safe."""
-    version = connection.execute("PRAGMA user_version").fetchone()[0]
-    if version < 1:
-        script = Path(__file__).with_name("migrate_v1.sql").read_text(encoding="utf-8")
-        try:
-            connection.executescript("BEGIN IMMEDIATE;\n" + script + "\nCOMMIT;")
-        except sqlite3.Error:
-            connection.rollback()
-            raise
+    """Serialize legacy upgrades and recheck the version under the write lock."""
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        if version > SCHEMA_VERSION:
+            raise ValueError("The save was created by a newer version of LootForge.")
+        for target in range(version + 1, SCHEMA_VERSION + 1):
+            migration = Path(__file__).with_name(f"migrate_v{target}.sql")
+            statement = ""
+            for line in migration.read_text(encoding="utf-8").splitlines(keepends=True):
+                statement += line
+                if sqlite3.complete_statement(statement):
+                    connection.execute(statement)
+                    statement = ""
+            if statement.strip():
+                raise ValueError(f"Incomplete SQL statement in {migration.name}.")

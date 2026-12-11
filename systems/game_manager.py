@@ -1,8 +1,10 @@
 """The interface shared by the desktop GUI and headless integration checks."""
 
+import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from algorithms.knapsack import Candidate, EXAMPLE, optimize
 from algorithms.search_sort import binary_search, merge_sort
@@ -43,12 +45,21 @@ class GameManager:
         path = Path(database)
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
-            # Exclusive create prevents two first launches from overwriting each other.
+            with NamedTemporaryFile(dir=path.parent, suffix=".db", delete=False) as target:
+                staged = Path(target.name)
+                try:
+                    with DATABASE_PATH.open("rb") as source:
+                        shutil.copyfileobj(source, target)
+                except OSError:
+                    target.close()
+                    staged.unlink(missing_ok=True)
+                    raise
             try:
-                with path.open("xb") as target, DATABASE_PATH.open("rb") as source:
-                    shutil.copyfileobj(source, target)
+                os.link(staged, path)
             except FileExistsError:
                 pass
+            finally:
+                staged.unlink(missing_ok=True)
         self._store = SaveRepository(path)
         self._character_id = character_id
         self.reload()
